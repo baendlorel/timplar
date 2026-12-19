@@ -3,10 +3,14 @@ import { JSDOM } from 'jsdom';
 const templateCache = new Map<string, HTemplate>();
 
 const enum Mark {
+  AttrSelector = '[timplar-mark]',
   Attr = 'timplar-mark',
   AttrValue = '$$timplar$$',
+  AttrValueLen = 11,
   Event = '$$timplaron$$',
-  Comment = '$$timplar$$',
+  EventLen = 13,
+  Comment = 'timplar',
+  CommentSelector = `meta[timplar]`,
 }
 
 interface State {
@@ -56,11 +60,9 @@ const markTag = (parts: any[], index: number) => {
   parts[index] = parts[index].replace(/<(\w+)/, `<$1 ${Mark.Attr}`);
 };
 
-{
-  const dom = new JSDOM(`<ul id="list" asd-a="34" asd-a ><li>a</li><li>b</li></ul>`);
-  const document = dom.window.document;
-  console.log(dom.window.document.body.innerHTML);
-}
+const dom = new JSDOM(`<ul id="list" asd-a="34" asd-a ><li>a</li><li>b</li></ul>`);
+const document = dom.window.document;
+console.log(dom.window.document.body.innerHTML);
 
 const EVENT_REGEX = /@([^@=\s]+=)$/;
 const d = document.createElement('div');
@@ -94,7 +96,7 @@ class HTemplate {
         }
         markTag(parts, state.tagIndex);
       } else {
-        parts.push('<!--' + Mark.Comment + slotIndex + '-->');
+        parts.push(`<meta ${Mark.Comment}="${slotIndex}">`);
       }
       slotIndex++;
     }
@@ -110,22 +112,55 @@ class HTemplate {
   fill(values: any[]): HTMLElement {
     const base = this.base.cloneNode(true) as HTMLElement;
 
+    // 改attr和绑定事件的
+    const elements = base.querySelectorAll(Mark.AttrSelector);
+    console.log('elements', elements.length);
+    for (let i = 0; i < elements.length; i++) {
+      const e = elements[i];
+      for (let j = 0; j < e.attributes.length; j++) {
+        const a = e.attributes[j];
+        console.log('a', e.tagName, a.name);
+        if (a.value.startsWith(Mark.AttrValue)) {
+          a.value = values[a.value.slice(Mark.AttrValueLen) as any];
+          e.attributes.removeNamedItem(a.name);
+        } else if (a.value.startsWith(Mark.Event)) {
+          console.log('注册', a.name, values[a.value.slice(Mark.EventLen) as any]);
+          e.addEventListener(a.name, values[a.value.slice(Mark.EventLen) as any]);
+          e.attributes.removeNamedItem(a.name);
+        }
+      }
+    }
+
+    // 改comment节点的
+    const comments = base.querySelectorAll(Mark.CommentSelector);
+    for (let i = 0; i < comments.length; i++) {
+      const c = comments[i];
+      const v = values[c.getAttribute(Mark.Comment) as any];
+
+      if (typeof v === 'string') {
+        c.replaceWith(document.createTextNode(v));
+      } else {
+        c.replaceWith(v);
+      }
+    }
+
     return base;
   }
 }
 
-function create(strings: TemplateStringsArray, ...args: any[]): HTemplate {
+function create(strings: TemplateStringsArray, ...args: any[]): HTMLElement {
   const key = strings.join('\uE000');
   const exist = templateCache.get(key);
   if (exist) {
-    return exist;
+    return exist.fill(args);
   }
-  return new HTemplate(strings);
+  return new HTemplate(strings).fill(args);
 }
 
 const testfn = () => 1;
 const VVV = 13;
-create`<ul id="list" @click=${testfn}><li>${VVV}</li><li>b</li></ul>`;
+const e = create`<ul id="list" @click=${testfn}><li>${VVV}</li><li>b</li></ul>`;
+console.log(e.outerHTML);
 
 /**
  * 类似lit-html，会分析出是否在元素上，在元素上，生成attr节点，在元素内，生成comment节点
