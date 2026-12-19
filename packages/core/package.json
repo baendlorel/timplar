@@ -1,6 +1,6 @@
 {
   "name": "timplar",
-  "version": "0.1.0",
+  "version": "0.1.2",
   "description": "Type-level typed refs for HTML templates — destructure refs with exact element types, zero runtime dependencies.",
   "description_zh": "面向 HTML 模板的类型级 ref 推导 —— 解构即得精确元素类型，零运行时依赖。",
   "type": "module",

@@ -45,6 +45,15 @@ function pub(who: string) {
       fs.copyFileSync(readme, target);
     }
   }
+  // Same for the root assets directory, so README image paths stay valid
+  // inside the published package.
+  const assetsTarget = path.join(dir, 'assets');
+  if (fs.existsSync(assetsTarget)) {
+    fs.rmSync(assetsTarget, { recursive: true, force: true });
+  }
+  if (fs.existsSync('assets')) {
+    fs.cpSync('assets', assetsTarget, { recursive: true });
+  }
   execSync(`pnpm publish --no-git-checks`, { stdio: 'inherit', cwd: dir });
 }
 

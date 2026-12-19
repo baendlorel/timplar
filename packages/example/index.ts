@@ -16,7 +16,7 @@ globalThis.document = dom.window.document;
 //   overlay -> HTMLDivElement
 //   closer  -> HTMLButtonElement
 //   title   -> HTMLHeadingElement
-const { overlay, closer, title } = html(`
+const { overlay, closer, title } = html(/* html */ `
   <div ref="overlay" class="modal-overlay">
     <div class="modal" role="dialog" aria-modal="true">
       <h2 ref="title" class="modal-title">Settings</h2>

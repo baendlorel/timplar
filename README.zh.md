@@ -1,7 +1,7 @@
 # timplar
 
 <p align="center">
-  <img src="assets/icon.v1.png" width="240px" alt="logo" />
+  <img src="https://github.com/baendlorel/timplar/blob/master/assets/icon.v1.png?raw=true" width="240px" alt="logo" />
 </p>
 
 [English](README.md) | 简体中文
