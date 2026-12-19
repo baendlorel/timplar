@@ -12,6 +12,7 @@ const enum Mark {
 interface State {
   inAttr: boolean;
   inString: boolean;
+  tagIndex: number;
 }
 
 const stateChange = (state: State, s: string): State => {
@@ -62,6 +63,7 @@ class HTemplate {
     const state = {
       inAttr: false,
       inString: false,
+      tagIndex: -1,
     };
 
     const parts: string[] = [];
