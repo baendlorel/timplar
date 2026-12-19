@@ -3,9 +3,10 @@ import { JSDOM } from 'jsdom';
 const templateCache = new Map<string, HTemplate>();
 
 const enum Mark {
-  ATTR = '$$timplar$$',
-  EVENT = '$$timplaron$$',
-  COMMENT = '$$timplar$$',
+  Attr = 'timplar-mark',
+  AttrValue = '$$timplar$$',
+  Event = '$$timplaron$$',
+  Comment = '$$timplar$$',
 }
 
 interface State {
@@ -51,7 +52,7 @@ const stateChange = (state: State, s: string): State => {
   console.log(dom.window.document.body.innerHTML);
 }
 
-const EVENT_REGEX = /@([^@=]+=)$/;
+const EVENT_REGEX = /@([^@=\s]+=)$/;
 const d = document.createElement('div');
 
 class HTemplate {
@@ -74,13 +75,14 @@ class HTemplate {
 
       if (state.inAttr) {
         if (EVENT_REGEX.test(s)) {
-          parts[parts.length - 1] = s.replace(EVENT_REGEX, (_, $1) => $1);
-          parts.push(Mark.EVENT + slotIndex);
+          // 这样一来，会变的元素就有了标记
+          parts[parts.length - 1] = s.replace(EVENT_REGEX, (_, $1) => Mark.Attr + ' ' + $1);
+          parts.push(Mark.Event + slotIndex);
         } else {
-          parts.push(Mark.ATTR + slotIndex);
+          parts.push(Mark.AttrValue + slotIndex);
         }
       } else {
-        parts.push('<!--' + Mark.COMMENT + slotIndex + '-->');
+        parts.push('<!--' + Mark.Comment + slotIndex + '-->');
       }
       slotIndex++;
     }
