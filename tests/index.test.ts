@@ -1,0 +1,136 @@
+import { JSDOM } from 'jsdom';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import type { Template } from '../src/index.js';
+
+type Equal<X, Y> = (<T>() => T extends X ? 1 : 2) extends <T>() => T extends Y ? 1 : 2
+  ? true
+  : false;
+
+const __global = globalThis as unknown as Record<string, unknown>;
+let dom: JSDOM;
+let saved: Record<string, unknown> = {};
+
+beforeAll(() => {
+  dom = new JSDOM('<!doctype html><html><body></body></html>');
+  saved = {
+    window: __global.window,
+    document: __global.document,
+    DocumentFragment: __global.DocumentFragment,
+    Element: __global.Element,
+  };
+  __global.window = dom.window;
+  __global.document = dom.window.document;
+  __global.DocumentFragment = dom.window.DocumentFragment;
+  __global.Element = dom.window.Element;
+});
+
+afterAll(() => {
+  for (const key of Object.keys(saved)) {
+    if (saved[key] === undefined) delete __global[key];
+    else __global[key] = saved[key];
+  }
+  dom.window.close();
+});
+
+describe('runtime', () => {
+  it('exposes refs as own properties', async () => {
+    const { html } = await import('../src/index.js');
+    const t = html(`<div ref="overlay" class="yw-overlay"><button ref="closer">×</button></div>`);
+    expect(t.overlay).toBeInstanceOf(dom.window.HTMLDivElement);
+    expect(t.closer).toBeInstanceOf(dom.window.HTMLButtonElement);
+    expect((t.overlay as HTMLDivElement).className).toBe('yw-overlay');
+    expect(t.root).toBe(t.overlay);
+    expect(t.fragment.querySelectorAll('[ref]')).toHaveLength(2);
+  });
+
+  it('supports tagged template syntax', async () => {
+    const { html } = await import('../src/index.js');
+    const cls = 'x';
+    const t = html`<span ref="label" class="${cls}">hi</span>`;
+    expect((t.label as HTMLSpanElement).textContent).toBe('hi');
+    expect((t.label as HTMLSpanElement).className).toBe('x');
+  });
+
+  it('ignores refs in text nodes and comments', async () => {
+    const { html } = await import('../src/index.js');
+    const t = html(`<div>hello ref="nope"</div><!-- ref="comment" --><span ref="real"></span>`);
+    expect('nope' in t).toBe(false);
+    expect('comment' in t).toBe(false);
+    expect(t.real).toBeInstanceOf(dom.window.HTMLSpanElement);
+  });
+
+  it('clones the template with freshly collected refs', async () => {
+    const { html } = await import('../src/index.js');
+    const t = html(`<div ref="box"></div>`);
+    const c = t.clone();
+    expect(c.box).not.toBe(t.box);
+    expect(c.fragment).not.toBe(t.fragment);
+    expect(c.box).toBeInstanceOf(dom.window.HTMLDivElement);
+  });
+
+  it('runtime refs exist even when types degrade for non-literal strings', async () => {
+    const { html } = await import('../src/index.js');
+    const markup = `<p ref="p"></p>`;
+    const t = html(markup);
+    expect(t.p).toBeInstanceOf(dom.window.HTMLParagraphElement);
+  });
+});
+
+describe('types (compile-time)', () => {
+  it('infers element types from literal templates', async () => {
+    const { html } = await import('../src/index.js');
+
+    const t = html(`
+      <div ref="overlay" class="yw-overlay">
+        <div class="yw-modal" role="dialog" aria-modal="true">
+          <div class="yw-modal__header">
+            <h2 class="yw-modal__title"></h2>
+            <button ref="closer" type="button" class="yw-icon-btn" aria-label="关闭">×</button>
+          </div>
+          <div class="yw-modal__body"></div>
+        </div>
+      </div>
+    `);
+
+    const c1: Equal<typeof t.overlay, HTMLDivElement> = true;
+    const c2: Equal<typeof t.closer, HTMLButtonElement> = true;
+    expect(c1 && c2).toBe(true);
+
+    const { overlay, closer } = t;
+    expect(overlay).toBeInstanceOf(dom.window.HTMLDivElement);
+    expect(closer).toBeInstanceOf(dom.window.HTMLButtonElement);
+  });
+
+  it('handles interpolations, quotes, attributes and unknown tags', async () => {
+    const { html } = await import('../src/index.js');
+
+    const dyn = 'dyn';
+    const t = html(`<div class="${dyn}" ref="box"><a href="/x" ref="link">x</a><my-widget ref="w"></my-widget></div>`);
+    const c1: Equal<typeof t.box, HTMLDivElement> = true;
+    const c2: Equal<typeof t.link, HTMLAnchorElement> = true;
+    const c3: Equal<typeof t.w, HTMLElement> = true;
+    expect(c1 && c2 && c3).toBe(true);
+
+    const single = html(`<input ref='field' />`);
+    const c4: Equal<typeof single.field, HTMLInputElement> = true;
+    expect(c4).toBe(true);
+
+    const multi = html`\n  <section
+          ref="sec"
+        >
+          <svg><circle ref="c" /></svg>
+        </section>`;
+    const c5: Equal<typeof multi.sec, HTMLElement> = true;
+    expect(c5).toBe(true);
+  });
+
+  it('keeps Template metadata typed', async () => {
+    const { html } = await import('../src/index.js');
+    const t = html(`<div ref="box"></div>`);
+    const isTemplate: Template<'<div ref="box"></div>'> = t;
+    const rootIsElement: Equal<typeof isTemplate.root, Element | null> = true;
+    const cloneHasRefs: Equal<ReturnType<typeof t.clone>['box'], HTMLDivElement> = true;
+    expect(rootIsElement && cloneHasRefs).toBe(true);
+  });
+});
