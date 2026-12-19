@@ -77,6 +77,63 @@ describe('runtime', () => {
   });
 });
 
+describe('html2', () => {
+  it('fills attributes, events and content from a tagged template', async () => {
+    const { html2 } = await import('../src/index.js');
+    const cls = 'active';
+    const label = 'hello';
+    const clicks: unknown[] = [];
+    const handler = (e: Event) => clicks.push(e);
+
+    const el = html2`<button class="btn ${cls}" data-label="${label}" @click="${handler}">${label}</button>`;
+    expect(el.tagName).toBe('BUTTON');
+    expect(el.getAttribute('class')).toBe('btn active');
+    expect(el.getAttribute('data-label')).toBe('hello');
+    expect(el.textContent).toBe('hello');
+
+    el.dispatchEvent(new dom.window.Event('click'));
+    expect(clicks).toHaveLength(1);
+  });
+
+  it('treats an @-prefixed attr value as an event binding', async () => {
+    const { html2 } = await import('../src/index.js');
+    let fired = 0;
+    const onInput = () => fired++;
+    const el = html2`<input onclick="@${onInput}" value="x" />`;
+    el.dispatchEvent(new dom.window.Event('click'));
+    expect(fired).toBe(1);
+    expect((el as HTMLInputElement).getAttribute('onclick')).toBeNull();
+    expect((el as HTMLInputElement).getAttribute('value')).toBe('x');
+  });
+
+  it('injects node and array values into elements', async () => {
+    const { html2 } = await import('../src/index.js');
+    const child = dom.window.document.createElement('span');
+    child.textContent = 'child';
+    const list = ['a', dom.window.document.createTextNode('b')];
+    const el = html2`<div><p>${child}</p><ul>${list}</ul></div>`;
+    expect(el.firstElementChild!.firstElementChild).toBe(child);
+    expect(el.querySelectorAll('ul')[0]!.textContent).toBe('ab');
+  });
+
+  it('reuses cached templates and clones fresh DOM per fill', async () => {
+    const { html2 } = await import('../src/index.js');
+    const render = (v: string) => html2`<div id="x">${v}</div>`;
+    const a = render('one');
+    const b = render('two');
+    expect(a).not.toBe(b);
+    expect(a.textContent).toBe('one');
+    expect(b.textContent).toBe('two');
+  });
+
+  it('handles static content with > inside attributes and comments', async () => {
+    const { html2 } = await import('../src/index.js');
+    const el = html2`<div data-x="a > ${'b'}"><!-- ${'ignored'} --><span>${'ok'}</span></div>`;
+    expect(el.getAttribute('data-x')).toBe('a > b');
+    expect(el.querySelector('span')!.textContent).toBe('ok');
+  });
+});
+
 describe('types (compile-time)', () => {
   it('infers element types from literal templates', async () => {
     const { html } = await import('../src/index.js');
