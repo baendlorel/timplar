@@ -1,6 +1,7 @@
 {
-  "name": "timplar",
-  "version": "0.1.0",
+  "name": "timplar-monorepo",
+  "version": "0.0.1",
+  "private": true,
   "description": "Type-level typed refs for HTML templates — destructure refs with exact element types, zero runtime dependencies.",
   "description_zh": "面向 HTML 模板的类型级 ref 推导 —— 解构即得精确元素类型，零运行时依赖。",
   "type": "module",
@@ -9,46 +10,20 @@
     "email": "futami16237@gmail.com"
   },
   "license": "MIT",
-  "main": "./dist/index.mjs",
-  "module": "./dist/index.mjs",
-  "types": "./dist/index.d.mts",
-  "exports": {
-    ".": {
-      "types": "./dist/index.d.mts",
-      "import": "./dist/index.mjs",
-      "default": "./dist/index.mjs"
-    },
-    "./package.json": "./package.json"
-  },
-  "files": [
-    "dist",
-    "README.md",
-    "README.zh.md"
-  ],
-  "homepage": "https://github.com/baendlorel/timplar#readme",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/baendlorel/timplar.git"
   },
-  "bugs": {
-    "url": "https://github.com/baendlorel/timplar/issues"
-  },
-  "keywords": [
-    "timplar",
-    "template",
-    "html",
-    "dom",
-    "ref",
-    "refs",
-    "typescript",
-    "types"
-  ],
   "scripts": {
-    "build": "tsdown",
+    "build": "tsx scripts/index.ts build",
+    "pub": "tsx scripts/index.ts publish",
+    "pubminor": "tsx scripts/index.ts pubminor",
+    "pubmajor": "tsx scripts/index.ts pubmajor",
+    "example": "pnpm --filter timplar-example start",
     "check": "tsc --noEmit -p tsconfig.json",
     "lint": "oxlint .",
-    "test": "vitest run",
-    "test:watch": "vitest"
+    "test": "pnpm --filter timplar test",
+    "test:watch": "pnpm --filter timplar test:watch"
   },
   "devDependencies": {
     "@types/jsdom": "^30.0.0",
@@ -57,6 +32,7 @@
     "oxlint": "^1.98.0",
     "prettier": "^3.10.3",
     "tsdown": "^0.23.11",
+    "tsx": "^4.22.4",
     "typescript": "^7.1.2",
     "vitest": "^5.1.2"
   }

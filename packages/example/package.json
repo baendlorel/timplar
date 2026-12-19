@@ -1,0 +1,14 @@
+{
+  "name": "timplar-example",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "Simple runnable example for timplar",
+  "scripts": {
+    "start": "tsx index.ts"
+  },
+  "dependencies": {
+    "jsdom": "^31.3.0",
+    "timplar": "workspace:*"
+  }
+}

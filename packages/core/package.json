@@ -1,0 +1,56 @@
+{
+  "name": "timplar",
+  "version": "0.1.0",
+  "description": "Type-level typed refs for HTML templates — destructure refs with exact element types, zero runtime dependencies.",
+  "description_zh": "面向 HTML 模板的类型级 ref 推导 —— 解构即得精确元素类型，零运行时依赖。",
+  "type": "module",
+  "author": {
+    "name": "Kasukabe Tsumugi",
+    "email": "futami16237@gmail.com"
+  },
+  "license": "MIT",
+  "main": "./dist/index.mjs",
+  "module": "./dist/index.mjs",
+  "types": "./dist/index.d.mts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.mts",
+      "import": "./dist/index.mjs",
+      "default": "./dist/index.mjs"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "README.zh.md"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "homepage": "https://github.com/baendlorel/timplar#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/baendlorel/timplar.git",
+    "directory": "packages/core"
+  },
+  "bugs": {
+    "url": "https://github.com/baendlorel/timplar/issues"
+  },
+  "keywords": [
+    "timplar",
+    "template",
+    "html",
+    "dom",
+    "ref",
+    "refs",
+    "typescript",
+    "types"
+  ],
+  "scripts": {
+    "build": "tsdown",
+    "check": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  }
+}
