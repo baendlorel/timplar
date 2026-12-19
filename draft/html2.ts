@@ -15,7 +15,7 @@ interface State {
   tagIndex: number;
 }
 
-const stateChange = (state: State, s: string): State => {
+const stateChange = (state: State, s: string, partIndex: number): State => {
   // 判定这一段字符串是否会导致place状态发生变化,假设属性字符串里不会出现尖括号
   for (let i = 0; i < s.length; i++) {
     const ch = s[i];
@@ -34,6 +34,7 @@ const stateChange = (state: State, s: string): State => {
         state.inString = true;
       } else if (ch === '>') {
         state.inAttr = false;
+        state.tagIndex = -1;
       }
       continue;
     }
@@ -41,10 +42,18 @@ const stateChange = (state: State, s: string): State => {
     // 既不在属性区也不在字符串里
     if (ch === '<') {
       state.inAttr = true;
+      state.tagIndex = partIndex;
     }
   }
 
   return state;
+};
+
+const markTag = (parts: any[], index: number) => {
+  if (parts[index].includes(Mark.Attr)) {
+    return;
+  }
+  parts[index] = parts[index].replace(/<(\w+)/, `<$1 ${Mark.Attr}`);
 };
 
 {
@@ -73,16 +82,17 @@ class HTemplate {
       const s = strings[i];
       parts.push(s);
 
-      stateChange(state, s);
+      stateChange(state, s, parts.length - 1);
 
       if (state.inAttr) {
         if (EVENT_REGEX.test(s)) {
           // 这样一来，会变的元素就有了标记
-          parts[parts.length - 1] = s.replace(EVENT_REGEX, (_, $1) => Mark.Attr + ' ' + $1);
+          parts[parts.length - 1] = s.replace(EVENT_REGEX, `$1`);
           parts.push(Mark.Event + slotIndex);
         } else {
           parts.push(Mark.AttrValue + slotIndex);
         }
+        markTag(parts, state.tagIndex);
       } else {
         parts.push('<!--' + Mark.Comment + slotIndex + '-->');
       }
