@@ -25,6 +25,8 @@ const { overlay, closer, title } = html(/* html */ `
   </div>
 `);
 
+const { asdfasdf } = html`<div ref="asdfasdf"></div>`;
+
 closer.addEventListener('click', () => {
   overlay.classList.add('hidden');
 });

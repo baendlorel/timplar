@@ -1,0 +1,46 @@
+{
+  "name": "timplar-tsplugin",
+  "version": "0.1.0",
+  "description": "TypeScript language service plugin that gives tagged html`...` templates the same precise ref types as html(`...`).",
+  "license": "MIT",
+  "author": {
+    "name": "Kasukabe Tsumugi",
+    "email": "futami16237@gmail.com"
+  },
+  "type": "module",
+  "main": "./dist/index.cjs",
+  "types": "./dist/index.d.cts",
+  "exports": {
+    ".": "./dist/index.cjs",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/baendlorel/timplar.git",
+    "directory": "packages/tsplugin"
+  },
+  "keywords": [
+    "timplar",
+    "typescript",
+    "tsserver",
+    "plugin",
+    "html",
+    "template",
+    "ref"
+  ],
+  "scripts": {
+    "build": "tsdown",
+    "check": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "devDependencies": {
+    "typescript": "npm:typescript@^5.9.3"
+  }
+}
