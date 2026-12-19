@@ -2,6 +2,12 @@ import { JSDOM } from 'jsdom';
 
 const templateCache = new Map<string, HTemplate>();
 
+const enum Mark {
+  ATTR = '$$timplar$$',
+  EVENT = '$$timplaron$$',
+  COMMENT = '$$timplar$$',
+}
+
 interface State {
   inAttr: boolean;
   inString: boolean;
@@ -39,8 +45,11 @@ const stateChange = (state: State, s: string): State => {
   return state;
 };
 
-const dom = new JSDOM(`<ul id="list"><li>a</li><li>b</li></ul>`);
-const document = dom.window.document;
+{
+  const dom = new JSDOM(`<ul id="list" asd-a="34" asd-a ><li>a</li><li>b</li></ul>`);
+  const document = dom.window.document;
+  console.log(dom.window.document.body.innerHTML);
+}
 
 const EVENT_REGEX = /@([^@=]+=)$/;
 const d = document.createElement('div');
@@ -55,7 +64,8 @@ class HTemplate {
     };
 
     const parts: string[] = [];
-    console.log(strings, strings.length);
+    let slotIndex = 0;
+
     for (let i = 0; i < strings.length; i++) {
       const s = strings[i];
       parts.push(s);
@@ -65,13 +75,14 @@ class HTemplate {
       if (state.inAttr) {
         if (EVENT_REGEX.test(s)) {
           parts[parts.length - 1] = s.replace(EVENT_REGEX, (_, $1) => $1);
-          parts.push('"$$timplaron$$"');
+          parts.push(Mark.EVENT + slotIndex);
         } else {
-          parts.push('$$timplar$$');
+          parts.push(Mark.ATTR + slotIndex);
         }
       } else {
-        parts.push('<!--$$timplar$$-->');
+        parts.push('<!--' + Mark.COMMENT + slotIndex + '-->');
       }
+      slotIndex++;
     }
     d.innerHTML = parts.join('');
     this.base = d.children[0] as HTMLElement;
@@ -84,10 +95,7 @@ class HTemplate {
    */
   fill(values: any[]): HTMLElement {
     const base = this.base.cloneNode(true) as HTMLElement;
-    // 搜出所有节点
-    // 如果是$timplar$，则注入属性
-    // 如果是$timplaron$，则绑定事件
-    // 如果是注释节点$timplar$，则注入内容
+
     return base;
   }
 }
