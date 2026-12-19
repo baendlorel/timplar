@@ -1,5 +1,9 @@
 # timplar
 
+<p align="center">
+  <img src="assets/icon.v1.png" width="240px" alt="logo" />
+</p>
+
 [English](README.md) | 简体中文
 
 面向 HTML 字符串的类型级 `ref` 推导。写模板、解构 `ref` 元素，每个 ref 自动获得其所在标签的精确元素类型。

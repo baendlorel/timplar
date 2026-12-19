@@ -2,3 +2,6 @@ dist
 node_modules
 *.log
 *.tsbuildinfo
+
+packages/**/README.*
+packages/**/assets

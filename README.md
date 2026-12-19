@@ -1,5 +1,9 @@
 # timplar
 
+<p align="center">
+  <img src="assets/icon.v1.png" width="240px" alt="logo" />
+</p>
+
 English | [简体中文](README.zh.md)
 
 Type-level typed `ref` extraction for HTML strings. Write a template, destructure its `ref` elements — each gets the exact element type of the tag that carries it.
