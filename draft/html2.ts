@@ -1,6 +1,13 @@
 import { JSDOM } from 'jsdom';
 
+interface FillStep {
+  attr: Array<{ index: number; name: string; valueIndex: string }>;
+  event: Array<{ index: number; name: string; valueIndex: string }>;
+  comment: Array<{ index: number; valueIndex: string }>;
+}
+
 const templateCache = new Map<string, HTemplate>();
+const fillStepCache = new Map<string, FillStep>();
 
 const enum Mark {
   AttrSelector = '[timplar-mark]',
@@ -66,10 +73,13 @@ const document = dom.window.document;
 const EVENT_REGEX = /@([^@=\s]+=)$/;
 
 class HTemplate {
-  tp: HTMLTemplateElement;
+  readonly tp: HTMLTemplateElement;
+  readonly key: string;
 
-  constructor(strings: TemplateStringsArray) {
+  constructor(strings: TemplateStringsArray, key: string) {
     const d = document.createElement('template');
+    this.tp = d;
+    this.key = key;
     const state = {
       inAttr: false,
       inString: false,
@@ -100,7 +110,6 @@ class HTemplate {
       slotIndex++;
     }
     d.innerHTML = parts.join('');
-    this.tp = d;
   }
 
   /**
@@ -110,7 +119,38 @@ class HTemplate {
     const base = this.tp.content.cloneNode(true) as HTMLElement;
 
     // 改attr和绑定事件的
-    const elements = base.querySelectorAll(`[timplar-mark=""]`); //(Mark.AttrSelector);
+    const elements = base.querySelectorAll(Mark.AttrSelector);
+    // 改comment节点的
+    const comments = base.querySelectorAll(Mark.CommentSelector);
+
+    const existStep = fillStepCache.get(this.key);
+    if (existStep) {
+      for (let i = 0; i < existStep.attr.length; i++) {
+        const step = existStep.attr[i];
+        const element = elements[step.index];
+        element.setAttribute(step.name, values[step.valueIndex as any]);
+      }
+      for (let i = 0; i < existStep.event.length; i++) {
+        const step = existStep.event[i];
+        const element = elements[step.index];
+        element.addEventListener(step.name, values[step.valueIndex as any]);
+      }
+      for (let i = 0; i < existStep.comment.length; i++) {
+        const step = existStep.comment[i];
+        const comment = comments[step.index];
+        const v = values[step.valueIndex as any];
+        if (typeof v === 'string') {
+          comment.replaceWith(document.createTextNode(v));
+        } else {
+          comment.replaceWith(v);
+        }
+      }
+
+      return base.children[0] as HTMLElement;
+    }
+
+    const steps: FillStep = { attr: [], event: [], comment: [] };
+    fillStepCache.set(this.key, steps);
 
     for (let i = 0; i < elements.length; i++) {
       const e = elements[i];
@@ -121,15 +161,16 @@ class HTemplate {
         if (a.value.startsWith(Mark.AttrValue)) {
           a.value = values[a.value.slice(Mark.AttrValueLen) as any];
           e.attributes.removeNamedItem(a.name);
+          steps.attr.push({ index: i, name: a.name, valueIndex: a.value.slice(Mark.AttrValueLen) });
         } else if (a.value.startsWith(Mark.Event)) {
           e.addEventListener(a.name, values[a.value.slice(Mark.EventLen) as any]);
           e.attributes.removeNamedItem(a.name);
+          steps.event.push({ index: i, name: a.name, valueIndex: a.value.slice(Mark.EventLen) });
         }
       }
     }
 
     // 改comment节点的
-    const comments = base.querySelectorAll(Mark.CommentSelector);
     for (let i = 0; i < comments.length; i++) {
       const c = comments[i];
       const v = values[c.getAttribute(Mark.Comment) as any];
@@ -139,6 +180,7 @@ class HTemplate {
       } else {
         c.replaceWith(v);
       }
+      steps.comment.push({ index: i, valueIndex: c.getAttribute(Mark.Comment) as any });
     }
 
     return base.children[0] as HTMLElement;
@@ -151,7 +193,7 @@ function create(strings: TemplateStringsArray, ...args: any[]): HTMLElement {
   if (exist) {
     return exist.fill(args);
   }
-  return new HTemplate(strings).fill(args);
+  return new HTemplate(strings, key).fill(args);
 }
 
 const testfn = () => 1;
