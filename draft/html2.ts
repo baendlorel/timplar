@@ -62,15 +62,14 @@ const markTag = (parts: any[], index: number) => {
 
 const dom = new JSDOM(`<ul id="list" asd-a="34" asd-a ><li>a</li><li>b</li></ul>`);
 const document = dom.window.document;
-console.log(dom.window.document.body.innerHTML);
 
 const EVENT_REGEX = /@([^@=\s]+=)$/;
-const d = document.createElement('div');
 
 class HTemplate {
-  base: HTMLElement;
+  tp: HTMLTemplateElement;
 
   constructor(strings: TemplateStringsArray) {
+    const d = document.createElement('template');
     const state = {
       inAttr: false,
       inString: false,
@@ -101,30 +100,28 @@ class HTemplate {
       slotIndex++;
     }
     d.innerHTML = parts.join('');
-    this.base = d.children[0] as HTMLElement;
-    d.innerHTML = '';
-    console.log(this.base, this.base.outerHTML);
+    this.tp = d;
   }
 
   /**
    * 填充实际值
    */
   fill(values: any[]): HTMLElement {
-    const base = this.base.cloneNode(true) as HTMLElement;
+    const base = this.tp.content.cloneNode(true) as HTMLElement;
 
     // 改attr和绑定事件的
-    const elements = base.querySelectorAll(Mark.AttrSelector);
-    console.log('elements', elements.length);
+    const elements = base.querySelectorAll(`[timplar-mark=""]`); //(Mark.AttrSelector);
+
     for (let i = 0; i < elements.length; i++) {
       const e = elements[i];
+      e.attributes.removeNamedItem(Mark.Attr);
+
       for (let j = 0; j < e.attributes.length; j++) {
         const a = e.attributes[j];
-        console.log('a', e.tagName, a.name);
         if (a.value.startsWith(Mark.AttrValue)) {
           a.value = values[a.value.slice(Mark.AttrValueLen) as any];
           e.attributes.removeNamedItem(a.name);
         } else if (a.value.startsWith(Mark.Event)) {
-          console.log('注册', a.name, values[a.value.slice(Mark.EventLen) as any]);
           e.addEventListener(a.name, values[a.value.slice(Mark.EventLen) as any]);
           e.attributes.removeNamedItem(a.name);
         }
@@ -144,7 +141,7 @@ class HTemplate {
       }
     }
 
-    return base;
+    return base.children[0] as HTMLElement;
   }
 }
 
@@ -159,21 +156,6 @@ function create(strings: TemplateStringsArray, ...args: any[]): HTMLElement {
 
 const testfn = () => 1;
 const VVV = 13;
-const e = create`<ul id="list" @click=${testfn}><li>${VVV}</li><li>b</li></ul>`;
+const AAA = 23;
+const e = create`<ul id="list" @click=${testfn}><li dfa="${AAA}">${VVV}</li><li>b</li></ul>`;
 console.log(e.outerHTML);
-
-/**
- * 类似lit-html，会分析出是否在元素上，在元素上，生成attr节点，在元素内，生成comment节点
- */
-export function html2(strings: TemplateStringsArray, ...values: any[]): string {
-  const arr = new Array(strings.length + values.length);
-  for (let i = 0, j = 0; i < strings.length; i++) {
-    arr[j] = strings[i];
-    j++;
-    if (i < values.length) {
-      arr[j] = values[i];
-      j++;
-    }
-  }
-  return arr.join('');
-}
