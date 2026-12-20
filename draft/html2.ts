@@ -122,12 +122,15 @@ class HTemplate {
 
     for (let i = 0; i < elements.length; i++) {
       const e = elements[i];
-      for (let j = 0; j < e.attributes.length; j++) {
-        const a = e.attributes[j];
+      e.removeAttribute(Mark.Attr);
+      const attrs = Array.from(e.attributes);
+      for (let j = 0; j < attrs.length; j++) {
+        const a = attrs[j];
         if (a.value.startsWith(Mark.AttrValue)) {
           a.value = values[a.value.slice(Mark.AttrValueLen) as any];
         } else if (a.value.startsWith(Mark.Event)) {
           e.addEventListener(a.name, values[a.value.slice(Mark.EventLen) as any]);
+          e.removeAttribute(a.name);
         }
       }
     }
@@ -158,6 +161,10 @@ class HTemplate {
     // 改comment节点的
     const comments = base.querySelectorAll(Mark.CommentSelector);
 
+    for (let i = 0; i < elements.length; i++) {
+      elements[i].removeAttribute(Mark.Attr);
+    }
+
     const existStep = fillStepCache.get(this.key);
     if (existStep) {
       for (let i = 0; i < existStep.attr.length; i++) {
@@ -169,6 +176,7 @@ class HTemplate {
         const step = existStep.event[i];
         const element = elements[step.index];
         element.addEventListener(step.name, values[step.valueIndex as any]);
+        element.removeAttribute(step.name);
       }
       for (let i = 0; i < existStep.comment.length; i++) {
         const step = existStep.comment[i];
@@ -189,15 +197,18 @@ class HTemplate {
 
     for (let i = 0; i < elements.length; i++) {
       const e = elements[i];
-
-      for (let j = 0; j < e.attributes.length; j++) {
-        const a = e.attributes[j];
+      const attrs = Array.from(e.attributes);
+      for (let j = 0; j < attrs.length; j++) {
+        const a = attrs[j];
         if (a.value.startsWith(Mark.AttrValue)) {
-          a.value = values[a.value.slice(Mark.AttrValueLen) as any];
-          steps.attr.push({ index: i, name: a.name, valueIndex: a.value.slice(Mark.AttrValueLen) });
+          const valueIndex = a.value.slice(Mark.AttrValueLen);
+          a.value = values[valueIndex as any];
+          steps.attr.push({ index: i, name: a.name, valueIndex });
         } else if (a.value.startsWith(Mark.Event)) {
-          e.addEventListener(a.name, values[a.value.slice(Mark.EventLen) as any]);
-          steps.event.push({ index: i, name: a.name, valueIndex: a.value.slice(Mark.EventLen) });
+          const valueIndex = a.value.slice(Mark.EventLen);
+          e.addEventListener(a.name, values[valueIndex as any]);
+          e.removeAttribute(a.name);
+          steps.event.push({ index: i, name: a.name, valueIndex });
         }
       }
     }
@@ -205,14 +216,15 @@ class HTemplate {
     // 改comment节点的
     for (let i = 0; i < comments.length; i++) {
       const c = comments[i];
-      const v = values[c.getAttribute(Mark.Comment) as any];
+      const valueIndex = c.getAttribute(Mark.Comment) as any;
+      const v = values[valueIndex];
 
       if (typeof v === 'string') {
         c.replaceWith(document.createTextNode(v));
       } else {
         c.replaceWith(v);
       }
-      steps.comment.push({ index: i, valueIndex: c.getAttribute(Mark.Comment) as any });
+      steps.comment.push({ index: i, valueIndex });
     }
 
     return base.children[0] as HTMLElement;
@@ -227,6 +239,27 @@ function create(strings: TemplateStringsArray, ...args: any[]): HTMLElement {
   }
   return new HTemplate(strings, key).fill(args);
 }
+
+declare global {
+  interface Element {
+    timplarCollect<
+      T extends Record<string, HTMLElement | SVGElement | MathMLElement> = Record<
+        string,
+        HTMLElement
+      >,
+    >(): T;
+  }
+}
+
+Element.prototype.timplarCollect = function <
+  T extends Record<string, HTMLElement | SVGElement | MathMLElement> = Record<string, HTMLElement>,
+>(): T {
+  const refs = {} as Record<string, HTMLElement>;
+  this.querySelectorAll('[ref]').forEach((el) => {
+    refs[el.getAttribute('ref')!] = el as HTMLElement;
+  });
+  return refs as T;
+};
 
 const testfn = () => 1;
 const VVV = 13;
