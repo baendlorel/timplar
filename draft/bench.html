@@ -1,0 +1,432 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>timplar fill vs fill2 benchmark</title>
+<pre id="out">running...</pre>
+<script>
+  // ===== 与 draft/html2.ts 相同的实现（去掉 jsdom，直接用浏览器 document） =====
+  const templateCache = new Map();
+  const fillStepCache = new Map();
+
+  const Mark = {
+    AttrSelector: '[timplar-mark]',
+    Attr: 'timplar-mark',
+    AttrValue: '$$timplar$$',
+    AttrValueLen: 11,
+    Event: '$$timplaron$$',
+    EventLen: 13,
+    Comment: 'timplar',
+    CommentSelector: `meta[timplar]`,
+  };
+
+  const stateChange = (state, s, partIndex) => {
+    for (let i = 0; i < s.length; i++) {
+      const ch = s[i];
+      if (state.inString) {
+        if (ch === '"') state.inString = false;
+        continue;
+      }
+      if (state.inAttr) {
+        if (ch === '"') state.inString = true;
+        else if (ch === '>') {
+          state.inAttr = false;
+          state.tagIndex = -1;
+        }
+        continue;
+      }
+      if (ch === '<') {
+        state.inAttr = true;
+        state.tagIndex = partIndex;
+      }
+    }
+    return state;
+  };
+
+  const markTag = (parts, index) => {
+    if (parts[index].includes(Mark.Attr)) return;
+    parts[index] = parts[index].replace(/<(\w+)/, `<$1 ${Mark.Attr}`);
+  };
+
+  const EVENT_REGEX = /@([^@=\s]+=)$/;
+
+  class HTemplate {
+    constructor(strings, key) {
+      const d = document.createElement('template');
+      this.tp = d;
+      this.key = key;
+      const state = { inAttr: false, inString: false, tagIndex: -1 };
+      const parts = [];
+      let slotIndex = 0;
+      for (let i = 0; i < strings.length; i++) {
+        const s = strings[i];
+        parts.push(s);
+        stateChange(state, s, parts.length - 1);
+        if (state.inAttr) {
+          if (EVENT_REGEX.test(s)) {
+            parts[parts.length - 1] = s.replace(EVENT_REGEX, `$1`);
+            parts.push(Mark.Event + slotIndex);
+          } else {
+            parts.push(Mark.AttrValue + slotIndex);
+          }
+          markTag(parts, state.tagIndex);
+        } else {
+          parts.push(`<meta ${Mark.Comment}="${slotIndex}">`);
+        }
+        slotIndex++;
+      }
+      d.innerHTML = parts.join('');
+    }
+
+    fill2(values) {
+      const base = this.tp.content.cloneNode(true);
+      const elements = base.querySelectorAll(Mark.AttrSelector);
+      const comments = base.querySelectorAll(Mark.CommentSelector);
+
+      for (let i = 0; i < elements.length; i++) {
+        const e = elements[i];
+        e.attributes.removeNamedItem(Mark.Attr);
+        for (let j = 0; j < e.attributes.length; j++) {
+          const a = e.attributes[j];
+          if (a.value.startsWith(Mark.AttrValue)) {
+            a.value = values[a.value.slice(Mark.AttrValueLen)];
+            e.attributes.removeNamedItem(a.name);
+          } else if (a.value.startsWith(Mark.Event)) {
+            e.addEventListener(a.name, values[a.value.slice(Mark.EventLen)]);
+            e.attributes.removeNamedItem(a.name);
+          }
+        }
+      }
+
+      for (let i = 0; i < comments.length; i++) {
+        const c = comments[i];
+        const v = values[c.getAttribute(Mark.Comment)];
+        if (typeof v === 'string') {
+          c.replaceWith(document.createTextNode(v));
+        } else {
+          c.replaceWith(v);
+        }
+      }
+
+      return base.children[0];
+    }
+
+    fill(values) {
+      const base = this.tp.content.cloneNode(true);
+      const elements = base.querySelectorAll(Mark.AttrSelector);
+      const comments = base.querySelectorAll(Mark.CommentSelector);
+
+      const existStep = fillStepCache.get(this.key);
+      if (existStep) {
+        for (let i = 0; i < existStep.attr.length; i++) {
+          const step = existStep.attr[i];
+          const element = elements[step.index];
+          element.setAttribute(step.name, values[step.valueIndex]);
+        }
+        for (let i = 0; i < existStep.event.length; i++) {
+          const step = existStep.event[i];
+          const element = elements[step.index];
+          element.addEventListener(step.name, values[step.valueIndex]);
+        }
+        for (let i = 0; i < existStep.comment.length; i++) {
+          const step = existStep.comment[i];
+          const comment = comments[step.index];
+          const v = values[step.valueIndex];
+          if (typeof v === 'string') {
+            comment.replaceWith(document.createTextNode(v));
+          } else {
+            comment.replaceWith(v);
+          }
+        }
+        return base.children[0];
+      }
+
+      const steps = { attr: [], event: [], comment: [] };
+      fillStepCache.set(this.key, steps);
+
+      for (let i = 0; i < elements.length; i++) {
+        const e = elements[i];
+        e.attributes.removeNamedItem(Mark.Attr);
+        for (let j = 0; j < e.attributes.length; j++) {
+          const a = e.attributes[j];
+          if (a.value.startsWith(Mark.AttrValue)) {
+            a.value = values[a.value.slice(Mark.AttrValueLen)];
+            e.attributes.removeNamedItem(a.name);
+            steps.attr.push({ index: i, name: a.name, valueIndex: a.value.slice(Mark.AttrValueLen) });
+          } else if (a.value.startsWith(Mark.Event)) {
+            e.addEventListener(a.name, values[a.value.slice(Mark.EventLen)]);
+            e.attributes.removeNamedItem(a.name);
+            steps.event.push({ index: i, name: a.name, valueIndex: a.value.slice(Mark.EventLen) });
+          }
+        }
+      }
+
+      for (let i = 0; i < comments.length; i++) {
+        const c = comments[i];
+        const v = values[c.getAttribute(Mark.Comment)];
+        if (typeof v === 'string') {
+          c.replaceWith(document.createTextNode(v));
+        } else {
+          c.replaceWith(v);
+        }
+        steps.comment.push({ index: i, valueIndex: c.getAttribute(Mark.Comment) });
+      }
+
+      return base.children[0];
+    }
+  }
+
+  // 修正版：先把属性快照下来（避免边遍历 live NamedNodeMap 边 remove），并且先记录原始 valueIndex 再赋值
+  function snapshot(el) {
+    const out = [];
+    for (let j = 0; j < el.attributes.length; j++) {
+      const a = el.attributes[j];
+      out.push({ name: a.name, value: a.value });
+    }
+    return out;
+  }
+
+  function fill2Fixed(values) {
+    const base = this.tp.content.cloneNode(true);
+    const elements = base.querySelectorAll(Mark.AttrSelector);
+    const comments = base.querySelectorAll(Mark.CommentSelector);
+
+    for (let i = 0; i < elements.length; i++) {
+      const e = elements[i];
+      e.attributes.removeNamedItem(Mark.Attr);
+      const attrs = snapshot(e);
+      for (let j = 0; j < attrs.length; j++) {
+        const a = attrs[j];
+        if (a.value.startsWith(Mark.AttrValue)) {
+          e.setAttribute(a.name, values[a.value.slice(Mark.AttrValueLen)]);
+        } else if (a.value.startsWith(Mark.Event)) {
+          e.addEventListener(a.name, values[a.value.slice(Mark.EventLen)]);
+          e.attributes.removeNamedItem(a.name);
+        }
+      }
+    }
+    for (let i = 0; i < comments.length; i++) {
+      const c = comments[i];
+      const v = values[c.getAttribute(Mark.Comment)];
+      if (typeof v === 'string') c.replaceWith(document.createTextNode(v));
+      else c.replaceWith(v);
+    }
+    return base.children[0];
+  }
+
+  function fillFixed(values) {
+    const base = this.tp.content.cloneNode(true);
+    const elements = base.querySelectorAll(Mark.AttrSelector);
+    const comments = base.querySelectorAll(Mark.CommentSelector);
+
+    const existStep = fillStepCache.get(this.key);
+    if (existStep) {
+      for (let i = 0; i < elements.length; i++) elements[i].attributes.removeNamedItem(Mark.Attr);
+      for (let i = 0; i < existStep.attr.length; i++) {
+        const step = existStep.attr[i];
+        elements[step.index].setAttribute(step.name, values[step.valueIndex]);
+      }
+      for (let i = 0; i < existStep.event.length; i++) {
+        const step = existStep.event[i];
+        elements[step.index].addEventListener(step.name, values[step.valueIndex]);
+        elements[step.index].attributes.removeNamedItem(step.name);
+      }
+      for (let i = 0; i < existStep.comment.length; i++) {
+        const step = existStep.comment[i];
+        const comment = comments[step.index];
+        const v = values[step.valueIndex];
+        if (typeof v === 'string') comment.replaceWith(document.createTextNode(v));
+        else comment.replaceWith(v);
+      }
+      return base.children[0];
+    }
+
+    const steps = { attr: [], event: [], comment: [] };
+    fillStepCache.set(this.key, steps);
+
+    for (let i = 0; i < elements.length; i++) {
+      const e = elements[i];
+      e.attributes.removeNamedItem(Mark.Attr);
+      const attrs = snapshot(e);
+      for (let j = 0; j < attrs.length; j++) {
+        const a = attrs[j];
+        if (a.value.startsWith(Mark.AttrValue)) {
+          const vi = a.value.slice(Mark.AttrValueLen);
+          e.setAttribute(a.name, values[vi]);
+          steps.attr.push({ index: i, name: a.name, valueIndex: vi });
+        } else if (a.value.startsWith(Mark.Event)) {
+          const vi = a.value.slice(Mark.EventLen);
+          e.addEventListener(a.name, values[vi]);
+          e.attributes.removeNamedItem(a.name);
+          steps.event.push({ index: i, name: a.name, valueIndex: vi });
+        }
+      }
+    }
+    for (let i = 0; i < comments.length; i++) {
+      const c = comments[i];
+      const ci = c.getAttribute(Mark.Comment);
+      const v = values[ci];
+      if (typeof v === 'string') c.replaceWith(document.createTextNode(v));
+      else c.replaceWith(v);
+      steps.comment.push({ index: i, valueIndex: ci });
+    }
+    return base.children[0];
+  }
+
+  HTemplate.prototype.fill2Fixed = fill2Fixed;
+  HTemplate.prototype.fillFixed = fillFixed;
+
+  // ===== 造一个大一点的模板：模仿真实字面量结构 =====
+  // strings: '<ul id="list" @click=' | '><li class="row" data-id="' | '" @click=' | '>' | '</li><li class="row" data-id="' | ... | '</li></ul>'
+  // values:  [ulHandler, id0, liHandler, text0, id1, liHandler, text1, ...]
+  const N_ROWS = 100;
+  const ITER = 1000;
+  const ROUNDS = 5;
+  const handler = () => {};
+
+  // tagged template 的真实切分：values[i] 紧跟在 strings[i] 之后。
+  // 构造一个 li： <li class="row" data-id="[v] @click=[v]>[v]</li>
+  // 交替结构：每个 v 前面的 string 以上一个 v 的结束符开头，以下一个 v 的起始字面量结尾：
+  //   s0 = '<ul id="list" @click='   -> v0 = ul handler
+  //   s1 = '><li class="row" data-id="' -> v1 = attr 值
+  //   s2 = '" @click='              -> v2 = li handler
+  //   s3 = '>'                      -> v3 = 文本
+  //   s4 = '</li><li class="row" data-id="'  (下一个 li 的 v1)
+  function makeTemplate(key) {
+    const strings = ['<ul id="list" @click='];
+    const values = [handler];
+    for (let i = 0; i < N_ROWS; i++) {
+      strings.push((i === 0 ? '>' : '</li>') + '<li class="row" data-id="');
+      values.push('id-' + i);
+      strings.push('" @click=');
+      values.push(handler);
+      strings.push('>');
+      values.push('text ' + i);
+    }
+    strings.push('</li></ul>');
+    strings.raw = strings;
+    return { tpl: new HTemplate(strings, key), values };
+  }
+
+  // 注意：fill/fill2 改的是 cloneNode 出来的副本，所以每条路径用独立模板即可
+  const benchFill2 = makeTemplate('fill2');
+  const benchFill = makeTemplate('fill');
+  const valuesFill2 = benchFill2.values;
+  const valuesFill = benchFill.values;
+  const tplFill2 = benchFill2.tpl;
+  const tplFill = benchFill.tpl;
+
+  // 冷启动：每次换 key 强制 cache miss
+  const COLD = 40;
+  const coldTemplates = [];
+  for (let i = 0; i < COLD; i++) coldTemplates.push(makeTemplate('cold-' + i));
+
+  let sink = 0;
+  function bench(name, fn, iter = ITER, rounds = ROUNDS) {
+    for (let i = 0; i < 50; i++) sink += fn().children.length; // warmup
+    const totals = [];
+    for (let r = 0; r < rounds; r++) {
+      const t0 = performance.now();
+      for (let i = 0; i < iter; i++) {
+        sink += fn().children.length;
+      }
+      totals.push(performance.now() - t0);
+    }
+    totals.sort((a, b) => a - b);
+    const med = totals[Math.floor(rounds / 2)];
+    return { name, perOp: med / iter, samples: totals.map((t) => +(t / iter).toFixed(4)) };
+  }
+
+  // cloneNode 的成本基线（单独测一下，方便看 fill/fill2 的净开销）
+  const tplPlain = document.createElement('template');
+  tplPlain.innerHTML = tplFill.tp.innerHTML;
+
+  const results = [];
+  results.push(bench('cloneNode 基线', () => tplPlain.content.cloneNode(true)));
+  results.push(bench('fill2 (每次全量扫描)', () => tplFill2.fill2(valuesFill2)));
+  results.push(bench('fill (缓存命中)', () => tplFill.fill(valuesFill)));
+  const benchFill2F = makeTemplate('fill2F');
+  const benchFillF = makeTemplate('fillF');
+  results.push(bench('fill2Fixed (全量扫描)', () => benchFill2F.tpl.fill2Fixed(benchFill2F.values)));
+  results.push(bench('fillFixed (缓存命中)', () => benchFillF.tpl.fillFixed(benchFillF.values)));
+  {
+    const chk = makeTemplate('chk-f2');
+    const chk2 = makeTemplate('chk-f1');
+    const o1 = chk.tpl.fill2Fixed(chk.values).outerHTML;
+    const o2 = chk2.tpl.fillFixed(chk2.values).outerHTML;
+    const o3 = chk2.tpl.fillFixed(chk2.values).outerHTML;
+    const o4 = makeTemplate('chk-f0');
+    const o5 = o4.tpl.fill2(o4.values).outerHTML;
+    console.log('fixed一致性 fill2Fixed==fillFixed冷:', o1 === o2, '冷==热:', o2 === o3, 'fill2Fixed==原fill2:', o1 === o5);
+    let k = 0; while (k < o2.length && k < o3.length && o2[k] === o3[k]) k++;
+    console.log('fixed冷热首个差异 @' + k, 'len冷=' + o2.length, 'len热=' + o3.length);
+    console.log('冷: ...' + o2.slice(Math.max(0, k - 40), k + 100));
+    console.log('热: ...' + o3.slice(Math.max(0, k - 40), k + 100));
+  }
+
+  // 每次换 key 强制 cache miss，隔离冷启动成本
+  let coldI = 0;
+  results.push(
+    bench('fill (缓存未命中)', () => {
+      const c = coldTemplates[coldI % COLD];
+      c.tpl.key = 'miss-' + coldI++;
+      return c.tpl.fill(valuesFill);
+    }),
+  );
+
+  // 正确性抽查：同一结构、同一组值，比较输出
+  const freshA = makeTemplate('chk-a');
+  const freshB = makeTemplate('chk-b');
+  const freshC = makeTemplate('chk-c');
+  const outA = freshA.tpl.fill2(freshA.values).outerHTML;
+  const outB = freshB.tpl.fill(freshB.values).outerHTML;
+  const outB2 = freshB.tpl.fill(freshB.values).outerHTML;
+  const outC = freshC.tpl.fill(freshC.values).outerHTML;
+
+  const lines = [];
+  lines.push(`rows=${N_ROWS}, iter/round=${ITER}, rounds=${ROUNDS}`);
+  lines.push('--- 单次耗时 (ms/次, 含 cloneNode) ---');
+  for (const r of results) {
+    lines.push(`${r.name.padEnd(24)} median=${r.perOp.toFixed(4)}  samples=[${r.samples.join(', ')}]`);
+  }
+  lines.push('--- 输出一致性 ---');
+  lines.push(`fill2 == fill(冷): ${outA === outC}`);
+  lines.push(`fill(冷) == fill(热, 同模板二次): ${outC === outB2}`);
+  lines.push(`fill2 == fill(热): ${outA === outB}`);
+  lines.push(`lengths: fill2=${outA.length} fill冷=${outB.length} fill热=${outB2.length} freshC冷=${outC.length}`);
+  {
+    let k = 0;
+    while (k < outB.length && k < outC.length && outB[k] === outC[k]) k++;
+    lines.push(`fill(热) 与 fill(冷) 首个差异 @${k}:`);
+    lines.push('  冷: ...' + outC.slice(Math.max(0, k - 20), k + 60));
+    lines.push('  热: ...' + outB.slice(Math.max(0, k - 20), k + 60));
+  }
+  lines.push('fill2  片段: ' + outA.slice(0, 160));
+  lines.push('fill   片段: ' + outB.slice(0, 160));
+  {
+    let k = 0;
+    while (k < outB2.length && k < outB.length && outB2[k] === outB[k]) k++;
+    lines.push(`fill热 vs fill冷 差异 @${k}`);
+    lines.push('  fill冷@: ...' + outB.slice(Math.max(0,k-30), k+80));
+    lines.push('  fill热@: ...' + outB2.slice(Math.max(0,k-30), k+80));
+  }
+  lines.push('sink=' + sink);
+
+  // 拆开看各步耗时（对 100 行模板，只测填充逻辑，不含 cloneNode 以外额外开销）
+  function phaseBench(name, fn) {
+    for (let i = 0; i < 50; i++) fn();
+    const t0 = performance.now();
+    for (let i = 0; i < ITER; i++) fn();
+    const dt = (performance.now() - t0) / ITER;
+    lines.push(`${name.padEnd(32)} ${dt.toFixed(4)} ms/次`);
+  }
+  let tmpTpl, tmpVals;
+  phaseBench('  cloneNode', () => tplFill.tp.content.cloneNode(true));
+  phaseBench('  querySelectorAll(Attr)', () => tplFill.tp.content.querySelectorAll(Mark.AttrSelector));
+  phaseBench('  querySelectorAll(Comment)', () => tplFill.tp.content.querySelectorAll(Mark.CommentSelector));
+  phaseBench('  fill2 全流程', () => { benchFill2.tpl.fill2(benchFill2.values); });
+  phaseBench('  fillFixed(热) 全流程', () => { benchFillF.tpl.fillFixed(benchFillF.values); });
+  phaseBench('  fill(热) 全流程', () => { tplFill.fill(valuesFill); });
+
+  const text = lines.join('\n');
+  document.getElementById('out').textContent = text;
+  console.log(text);
+</script>

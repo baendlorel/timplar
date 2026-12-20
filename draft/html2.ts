@@ -112,6 +112,41 @@ class HTemplate {
     d.innerHTML = parts.join('');
   }
 
+  fill2(values: any[]): HTMLElement {
+    const base = this.tp.content.cloneNode(true) as HTMLElement;
+
+    // 改attr和绑定事件的
+    const elements = base.querySelectorAll(Mark.AttrSelector);
+    // 改comment节点的
+    const comments = base.querySelectorAll(Mark.CommentSelector);
+
+    for (let i = 0; i < elements.length; i++) {
+      const e = elements[i];
+      for (let j = 0; j < e.attributes.length; j++) {
+        const a = e.attributes[j];
+        if (a.value.startsWith(Mark.AttrValue)) {
+          a.value = values[a.value.slice(Mark.AttrValueLen) as any];
+        } else if (a.value.startsWith(Mark.Event)) {
+          e.addEventListener(a.name, values[a.value.slice(Mark.EventLen) as any]);
+        }
+      }
+    }
+
+    // 改comment节点的
+    for (let i = 0; i < comments.length; i++) {
+      const c = comments[i];
+      const v = values[c.getAttribute(Mark.Comment) as any];
+
+      if (typeof v === 'string') {
+        c.replaceWith(document.createTextNode(v));
+      } else {
+        c.replaceWith(v);
+      }
+    }
+
+    return base.children[0] as HTMLElement;
+  }
+
   /**
    * 填充实际值
    */
@@ -154,17 +189,14 @@ class HTemplate {
 
     for (let i = 0; i < elements.length; i++) {
       const e = elements[i];
-      e.attributes.removeNamedItem(Mark.Attr);
 
       for (let j = 0; j < e.attributes.length; j++) {
         const a = e.attributes[j];
         if (a.value.startsWith(Mark.AttrValue)) {
           a.value = values[a.value.slice(Mark.AttrValueLen) as any];
-          e.attributes.removeNamedItem(a.name);
           steps.attr.push({ index: i, name: a.name, valueIndex: a.value.slice(Mark.AttrValueLen) });
         } else if (a.value.startsWith(Mark.Event)) {
           e.addEventListener(a.name, values[a.value.slice(Mark.EventLen) as any]);
-          e.attributes.removeNamedItem(a.name);
           steps.event.push({ index: i, name: a.name, valueIndex: a.value.slice(Mark.EventLen) });
         }
       }
