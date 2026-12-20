@@ -22,7 +22,14 @@ const isUnquotedValueEnd = (ch: string): boolean => isSpace(ch) || ch === '>';
  * - attrName：读取属性名（首个属性名的位置同样用于读取标签名）
  * - attrValue：属性值；`quote` 为引号时读引号值，否则读未加引号的值，`valueStarted` 表示已经进入值区
  */
-type Mode = 'content' | 'comment' | 'rawTag' | 'beforeAttr' | 'attrName' | 'attrValue';
+const enum Mode {
+  Content,
+  Comment,
+  RawTag,
+  BeforeAttr,
+  AttrName,
+  AttrValue,
+}
 
 export interface ParsedTemplate {
   html: string;
@@ -39,7 +46,7 @@ export interface ParsedTemplate {
  */
 export function parseTemplate(strings: TemplateStringsArray): ParsedTemplate {
   let out = '';
-  let mode: Mode = 'content';
+  let mode = Mode.Content;
   let quote: '"' | "'" | null = null;
   let valueStarted = false;
 
@@ -62,7 +69,7 @@ export function parseTemplate(strings: TemplateStringsArray): ParsedTemplate {
 
     while (i < n) {
       switch (mode) {
-        case 'content': {
+        case Mode.Content: {
           const lt = s.indexOf('<', i);
           if (lt === -1) {
             out += s.slice(i);
@@ -79,25 +86,25 @@ export function parseTemplate(strings: TemplateStringsArray): ParsedTemplate {
             if (s.startsWith('!--', i)) {
               out += '!--';
               i += 3;
-              mode = 'comment';
+              mode = Mode.Comment;
             } else {
               out += '!';
               i++;
-              mode = 'rawTag';
+              mode = Mode.RawTag;
             }
           } else if (c === '?' || c === '/') {
             out += c;
             i++;
-            mode = 'rawTag';
+            mode = Mode.RawTag;
           } else if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) {
             // 标签名交给 beforeAttr / attrName 读取，它和属性名的词法一致。
-            mode = 'beforeAttr';
+            mode = Mode.BeforeAttr;
           }
           // 其他字符：这个 `<` 只是普通文本，继续保持 content 状态。
           break;
         }
 
-        case 'comment': {
+        case Mode.Comment: {
           const end = s.indexOf('-->', i);
           if (end === -1) {
             out += s.slice(i);
@@ -105,12 +112,12 @@ export function parseTemplate(strings: TemplateStringsArray): ParsedTemplate {
           } else {
             out += s.slice(i, end + 3);
             i = end + 3;
-            mode = 'content';
+            mode = Mode.Content;
           }
           break;
         }
 
-        case 'rawTag': {
+        case Mode.RawTag: {
           const gt = s.indexOf('>', i);
           if (gt === -1) {
             out += s.slice(i);
@@ -118,12 +125,12 @@ export function parseTemplate(strings: TemplateStringsArray): ParsedTemplate {
           } else {
             out += s.slice(i, gt + 1);
             i = gt + 1;
-            mode = 'content';
+            mode = Mode.Content;
           }
           break;
         }
 
-        case 'beforeAttr': {
+        case Mode.BeforeAttr: {
           let j = i;
           while (j < n && isSpace(s[j]!)) j++;
           out += s.slice(i, j);
@@ -134,7 +141,7 @@ export function parseTemplate(strings: TemplateStringsArray): ParsedTemplate {
           if (c === '>') {
             out += c;
             i++;
-            mode = 'content';
+            mode = Mode.Content;
             break;
           }
           if (c === '/') {
@@ -152,11 +159,11 @@ export function parseTemplate(strings: TemplateStringsArray): ParsedTemplate {
           attrName = '';
           attrNameStart = out.length;
           attrMarked = false;
-          mode = 'attrName';
+          mode = Mode.AttrName;
           break;
         }
 
-        case 'attrName': {
+        case Mode.AttrName: {
           let j = i;
           while (j < n && !isAttrNameEnd(s[j]!)) j++;
           const part = s.slice(i, j);
@@ -172,16 +179,16 @@ export function parseTemplate(strings: TemplateStringsArray): ParsedTemplate {
           if (c === '=') {
             quote = null;
             valueStarted = false;
-            mode = 'attrValue';
+            mode = Mode.AttrValue;
           } else if (c === '>') {
-            mode = 'content';
+            mode = Mode.Content;
           } else {
-            mode = 'beforeAttr';
+            mode = Mode.BeforeAttr;
           }
           break;
         }
 
-        case 'attrValue': {
+        case Mode.AttrValue: {
           if (!valueStarted) {
             let j = i;
             while (j < n && isSpace(s[j]!)) j++;
@@ -198,7 +205,7 @@ export function parseTemplate(strings: TemplateStringsArray): ParsedTemplate {
             } else if (c === '>') {
               out += c;
               i++;
-              mode = 'content';
+              mode = Mode.Content;
               break;
             } else {
               valueStarted = true;
@@ -216,7 +223,7 @@ export function parseTemplate(strings: TemplateStringsArray): ParsedTemplate {
               i = end + 1;
               quote = null;
               valueStarted = false;
-              mode = 'beforeAttr';
+              mode = Mode.BeforeAttr;
             }
           } else {
             let j = i;
@@ -229,10 +236,10 @@ export function parseTemplate(strings: TemplateStringsArray): ParsedTemplate {
             out += c;
             i++;
             if (c === '>') {
-              mode = 'content';
+              mode = Mode.Content;
             } else {
               valueStarted = false;
-              mode = 'beforeAttr';
+              mode = Mode.BeforeAttr;
             }
           }
           break;
@@ -248,7 +255,7 @@ export function parseTemplate(strings: TemplateStringsArray): ParsedTemplate {
     if (i === strings.length - 1) break;
 
     const current: Mode = readMode();
-    if (current === 'attrValue') {
+    if (current === Mode.AttrValue) {
       if (!attrName) {
         throw new Error('timplar: interpolation is not inside a named attribute');
       }
@@ -264,10 +271,10 @@ export function parseTemplate(strings: TemplateStringsArray): ParsedTemplate {
       out += `${VALUE_START}${i}${VALUE_END}`;
       // 插值之后属性值仍处于值区，后续继续按未引号逻辑读取（保持原行为）。
       valueStarted = true;
-    } else if (current === 'content') {
+    } else if (current === Mode.Content) {
       out += `<!--${COMMENT_MARK}-->`;
       contentIndices.push(i);
-    } else if (current === 'comment') {
+    } else if (current === Mode.Comment) {
       // 静态注释里的插值直接并入注释文本，填充时再替换成实际字符串。
       out += `${VALUE_START}${i}${VALUE_END}`;
     } else {

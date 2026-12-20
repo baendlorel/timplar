@@ -27,8 +27,14 @@ export interface EventStep {
   indices: number[];
 }
 
+const enum CommentKind {
+  Content,
+  Static,
+}
+
 export type CommentStep =
-  { kind: 'content'; valueIndex: number | undefined } | { kind: 'static'; parts: Part[] };
+  | { kind: CommentKind.Content; valueIndex: number | undefined }
+  | { kind: CommentKind.Static; parts: Part[] };
 
 export interface FillPlan {
   /** 根元素本身是否带有动态属性。 */
@@ -124,9 +130,9 @@ export function buildPlan(base: HTMLElement, contentIndices: number[]): FillPlan
   while (current) {
     const comment = current as Comment;
     if (comment.data === COMMENT_MARK) {
-      plan.comments.push({ kind: 'content', valueIndex: contentIndices[contentIndex++] });
+      plan.comments.push({ kind: CommentKind.Content, valueIndex: contentIndices[contentIndex++] });
     } else if (comment.data.includes(VALUE_START)) {
-      plan.comments.push({ kind: 'static', parts: parseParts(comment.data) });
+      plan.comments.push({ kind: CommentKind.Static, parts: parseParts(comment.data) });
     }
     current = walker.nextNode();
   }
@@ -207,7 +213,7 @@ export function applyPlan(plan: FillPlan, base: HTMLElement, values: unknown[]):
   for (let i = 0; i < plan.comments.length; i++) {
     const step = plan.comments[i]!;
     const comment = comments[i]!;
-    if (step.kind === 'static') {
+    if (step.kind === CommentKind.Static) {
       comment.data = resolveParts(step.parts, values);
     } else if (step.valueIndex !== undefined) {
       replaceComment(comment, values[step.valueIndex]);
