@@ -182,7 +182,6 @@
   }
 
   // ===== 构造 tagged-template 的真实切分 =====
-  // 一个 li: <li class="row" data-id="${id}" @click=${handler}>${text}</li>
   // 交替结构：values[i] 紧跟在 strings[i] 之后。
   function makeTemplate(nRows, key) {
     const strings = ['<ul id="list" @click='];
@@ -196,6 +195,88 @@
       values.push('text ' + i);
     }
     strings.push('</li></ul>');
+    strings.raw = strings;
+    return { tpl: new HTemplate(strings, key), values };
+  }
+
+  // ===== 复杂模板：完整的商品列表页 =====
+  // 每张卡片包含图片、徽标、标题、描述、价格、标签、库存、两个操作按钮，
+  // 同时带动态属性（class / data-* / src / alt）和事件绑定。
+  function makeComplexTemplate(nCards, key) {
+    const strings = [];
+    const values = [];
+    let cur = '';
+    const lit = (s) => {
+      cur += s;
+    };
+    const slot = (v) => {
+      strings.push(cur);
+      cur = '';
+      values.push(v);
+    };
+
+    const handlers = Array.from({ length: 16 }, (_, i) => () => i);
+    const noop = () => {};
+
+    // 页头
+    lit('<section class="app"><header class="app__header"><h1 class="app__title">');
+    slot('商品中心 / Product Center');
+    lit('</h1><p class="app__subtitle">');
+    slot('共 ' + nCards + ' 件商品 · 每日更新');
+    lit('</p><div class="app__toolbar" data-user="');
+    slot('user-1024');
+    lit('"><button type="button" class="btn btn--primary" @click=');
+    slot(noop);
+    lit('>刷新列表</button></div></header><main class="app__main"><p class="app__summary">');
+    slot('以下为当前筛选结果，点击卡片按钮可执行购买或收藏操作。');
+    lit('</p><ul class="product-list" data-count="');
+    slot(String(nCards));
+    lit('">');
+
+    // 商品卡片
+    for (let i = 0; i < nCards; i++) {
+      const stock = (i * 7 + 3) % 50;
+      lit('<li class="');
+      slot('product ' + (i % 2 === 0 ? 'product--even' : 'product--odd'));
+      lit('" data-id="');
+      slot('id-' + i);
+      lit('" aria-label="');
+      slot('商品 ' + i);
+      lit('"><div class="product__media"><span class="badge">');
+      slot(i % 5 === 0 ? 'HOT' : i % 7 === 0 ? 'SALE' : '');
+      lit('</span><img class="product__img" src="');
+      slot('/img/product-' + i + '.png');
+      lit('" alt="');
+      slot('商品图片 ' + i);
+      lit('" loading="lazy" /></div><div class="product__body"><h3 class="product__title">');
+      slot('商品名称 ' + i + ' 限定款');
+      lit('</h3><p class="product__desc">');
+      slot('这是一段商品描述，包含材质、尺寸与日常使用说明，共 ' + ((i % 20) + 1) + ' 项细节。');
+      lit('</p><div class="product__meta"><span class="product__price">￥');
+      slot(((i * 19.9) % 500 + 9.9).toFixed(2));
+      lit('</span><span class="product__tag">');
+      slot(i % 3 === 0 ? '热销' : '新品');
+      lit('</span></div></div><div class="product__stock" data-stock="');
+      slot(String(stock));
+      lit('" data-low="');
+      slot(stock < 10 ? 'true' : 'false');
+      lit('"><span class="product__stock-text">库存：');
+      slot(stock + ' 件');
+      lit('</span></div></div><div class="product__actions" data-count="');
+      slot('2');
+      lit('"><button type="button" class="btn btn--primary" data-action="buy" @click=');
+      slot(handlers[i % handlers.length]);
+      lit('>加入购物车</button><button type="button" class="btn" data-action="fav" @click=');
+      slot(handlers[(i + 3) % handlers.length]);
+      lit('>收藏</button></div></li>');
+    }
+
+    // 页脚
+    lit('</ul><footer class="app__footer"><span class="app__footer-text">');
+    slot('© 2026 Timplar Store · 所有价格均为示例数据');
+    lit('</span></footer></main></section>');
+
+    strings.push(cur);
     strings.raw = strings;
     return { tpl: new HTemplate(strings, key), values };
   }
@@ -234,8 +315,6 @@
 
     // 4. 换值后热路径使用新值
     const h = () => {};
-    const vA = [h, 'A', h, 'aa'];
-    const vB = [h, 'B', h, 'bb'];
     const outA = t1.tpl.fill([h, 'A']);
     const outB = t1.tpl.fill([h, 'B']);
     check('fill 热路径使用新值', outA.outerHTML.includes('data-id="A"') && outB.outerHTML.includes('data-id="B"'), outB.outerHTML);
@@ -251,13 +330,11 @@
     check('fill 事件绑定可用', clicks === 1, `clicks=${clicks}`);
     check('fill 事件属性已移除', !out.querySelector('li').hasAttribute('click'));
 
-    // 热路径同样
     const out2 = t.tpl.fill(values);
     out2.querySelector('li').click();
     check('fill 热路径事件绑定可用', clicks === 2, `clicks=${clicks}`);
     check('fill 热路径事件属性已移除', !out2.querySelector('li').hasAttribute('click'));
 
-    // fill2 事件
     const t2 = makeTemplate(1, 'check-event-2');
     let clicks2 = 0;
     const values2 = [() => {}, 'id-0', () => clicks2++, 'text 0'];
@@ -285,22 +362,60 @@
   }
 
   {
-    // 7. 多行模板 fill2 / fill / fill 热路径一致
+    // 7. 多行简单模板 fill2 / fill / fill 热路径一致
     const a = makeTemplate(100, 'check-100-a');
     const b = makeTemplate(100, 'check-100-b');
     const c = makeTemplate(100, 'check-100-c');
     const oa = a.tpl.fill2(a.values).outerHTML;
     const ob = b.tpl.fill(b.values).outerHTML;
-    const oc = c.tpl.fill(c.values).outerHTML;
     const od = c.tpl.fill(c.values).outerHTML;
-    check('100行: fill2 == fill(冷)', oa === ob, `len ${oa.length} vs ${ob.length}`);
-    check('100行: fill(热) == fill(冷)', ob === od, `len ${ob.length} vs ${od.length}`);
+    const oe = c.tpl.fill(c.values).outerHTML;
+    check('100行简单: fill2 == fill(冷)', oa === ob, `len ${oa.length} vs ${ob.length}`);
+    check('100行简单: fill(热) == fill(冷)', od === oe, `len ${od.length} vs ${oe.length}`);
+  }
+
+  {
+    // 8. 复杂模板正确性
+    const a = makeComplexTemplate(8, 'check-complex-a');
+    const b = makeComplexTemplate(8, 'check-complex-b');
+    const c = makeComplexTemplate(8, 'check-complex-c');
+    const outA = a.tpl.fill2(a.values);
+    const outB = b.tpl.fill(b.values);
+    const outC = c.tpl.fill(c.values);
+    const outD = c.tpl.fill(c.values);
+
+    check('复杂模板: fill2 == fill(冷)', outA.outerHTML === outB.outerHTML, `len ${outA.outerHTML.length} vs ${outB.outerHTML.length}`);
+    check('复杂模板: fill(热) == fill(冷)', outC.outerHTML === outD.outerHTML, `len ${outC.outerHTML.length} vs ${outD.outerHTML.length}`);
+    check('复杂模板: 卡片数量正确', outA.querySelectorAll('li.product').length === 8, `got ${outA.querySelectorAll('li.product').length}`);
+    check('复杂模板: 动态属性正确', outA.querySelector('li.product').getAttribute('data-id') === 'id-0' && outA.querySelector('li.product img').getAttribute('src') === '/img/product-0.png', outA.querySelector('li.product').outerHTML.slice(0, 200));
+    check('复杂模板: 库存属性正确', outA.querySelector('li.product .product__stock').getAttribute('data-stock') === '3' && outA.querySelector('li.product .product__stock').getAttribute('data-low') === 'true');
+    check('复杂模板: 文本内容正确', outA.querySelector('li.product .product__title').textContent === '商品名称 0 限定款' && outA.querySelector('.app__title').textContent === '商品中心 / Product Center');
+    check('复杂模板: 按钮事件可用', (() => {
+      let fired = false;
+      const t = makeComplexTemplate(1, 'check-complex-event');
+      const values = t.values.slice();
+      // 第 8 个 slot（从 0 开始）是第一个按钮的 buy handler? 直接找按钮位置不方便，改为替换所有 handler 检测
+      const found = [];
+      for (let i = 0; i < values.length; i++) {
+        if (typeof values[i] === 'function') {
+          values[i] = () => found.push(i);
+        }
+      }
+      const el = t.tpl.fill(values);
+      const btn = el.querySelector('button[data-action="buy"]');
+      btn.click();
+      return found.length === 1 && btn !== null;
+    })());
+    assertClean(outA, '复杂 fill2');
+    assertClean(outB, '复杂 fill 冷');
+    assertClean(outC, '复杂 fill 热');
   }
 
   // ===== 性能基准 =====
   const params = new URLSearchParams(location.search);
   const N_ROWS = Number(params.get('rows')) || 100;
-  const ITER = Number(params.get('iter')) || 1000;
+  const ITER_SIMPLE = Number(params.get('iter')) || 1000;
+  const ITER_COMPLEX = Number(params.get('iterComplex')) || 200;
   const ROUNDS = 5;
 
   const benchFill2 = makeTemplate(N_ROWS, 'bench-fill2');
@@ -308,45 +423,93 @@
   const tplFill = benchFill.tpl;
   const valuesFill = benchFill.values;
 
+  const complexFill2 = makeComplexTemplate(N_ROWS, 'bench-complex-fill2');
+  const complexFill = makeComplexTemplate(N_ROWS, 'bench-complex-fill');
+  const tplComplex = complexFill.tpl;
+  const valuesComplex = complexFill.values;
+
   // 冷启动：每次换 key 强制 cache miss
-  const COLD = 40;
+  const COLD = 20;
   const coldTemplates = [];
-  for (let i = 0; i < COLD; i++) coldTemplates.push(makeTemplate(N_ROWS, 'cold-' + i));
+  const coldComplexTemplates = [];
+  for (let i = 0; i < COLD; i++) {
+    coldTemplates.push(makeTemplate(N_ROWS, 'cold-' + i));
+    coldComplexTemplates.push(makeComplexTemplate(N_ROWS, 'cold-complex-' + i));
+  }
   let coldI = 0;
   const nextCold = () => {
     const c = coldTemplates[coldI % COLD];
     c.tpl.key = 'miss-' + coldI++;
     return c;
   };
+  let coldComplexI = 0;
+  const nextColdComplex = () => {
+    const c = coldComplexTemplates[coldComplexI % COLD];
+    c.tpl.key = 'miss-complex-' + coldComplexI++;
+    return c;
+  };
 
   let sink = 0;
-  function bench(name, fn, iter = ITER) {
+  function bench(name, fn, iter = ITER_SIMPLE) {
     for (let i = 0; i < 50; i++) sink += fn().children.length;
     const totals = [];
+    let total = 0;
     for (let r = 0; r < ROUNDS; r++) {
       const t0 = performance.now();
       for (let i = 0; i < iter; i++) sink += fn().children.length;
-      totals.push(performance.now() - t0);
+      const dt = performance.now() - t0;
+      totals.push(dt);
+      total += dt;
     }
     totals.sort((a, b) => a - b);
     const med = totals[Math.floor(ROUNDS / 2)];
-    return { name, perOp: med / iter, samples: totals.map((t) => +(t / iter).toFixed(4)) };
+    return {
+      name,
+      iter,
+      perOp: med / iter,
+      total,
+      samples: totals.map((t) => +(t / iter).toFixed(4)),
+    };
   }
 
   const tplPlain = document.createElement('template');
   tplPlain.innerHTML = tplFill.tp.innerHTML;
+  const tplComplexPlain = document.createElement('template');
+  tplComplexPlain.innerHTML = tplComplex.tp.innerHTML;
 
   // 热路径先跑一次保证缓存命中
   tplFill.fill(valuesFill);
+  tplComplex.fill(valuesComplex);
 
-  const results = [];
-  results.push(bench('cloneNode 基线', () => tplPlain.content.cloneNode(true)));
-  results.push(bench('fill2 (全量扫描)', () => benchFill2.tpl.fill2(benchFill2.values)));
-  results.push(bench('fill (缓存命中)', () => tplFill.fill(valuesFill)));
-  results.push(bench('fill (缓存未命中)', () => nextCold().tpl.fill(valuesFill)));
+  // 预热全部基准路径，避免 JIT 只预热到 fill 简单路径
+  for (let i = 0; i < 30; i++) {
+    tplPlain.content.cloneNode(true);
+    benchFill2.tpl.fill2(benchFill2.values);
+    tplFill.fill(valuesFill);
+    nextCold().tpl.fill(valuesFill);
+    tplComplexPlain.content.cloneNode(true);
+    complexFill2.tpl.fill2(complexFill2.values);
+    tplComplex.fill(valuesComplex);
+    nextColdComplex().tpl.fill(valuesComplex);
+  }
+  // 注意：nextCold/nextColdComplex 每次换 key 会让 fillStepCache 增长，但对应的是不同 key，不影响热路径复用
+
+  const benchStart = performance.now();
+  const resultsSimple = [];
+  resultsSimple.push(bench('cloneNode 简单基线', () => tplPlain.content.cloneNode(true)));
+  resultsSimple.push(bench('fill2 简单(全量扫描)', () => benchFill2.tpl.fill2(benchFill2.values)));
+  resultsSimple.push(bench('fill 简单(缓存命中)', () => tplFill.fill(valuesFill)));
+  resultsSimple.push(bench('fill 简单(缓存未命中)', () => nextCold().tpl.fill(valuesFill)));
+
+  const resultsComplex = [];
+  resultsComplex.push(bench('cloneNode 复杂基线', () => tplComplexPlain.content.cloneNode(true), ITER_COMPLEX));
+  resultsComplex.push(bench('fill2 复杂(全量扫描)', () => complexFill2.tpl.fill2(complexFill2.values), ITER_COMPLEX));
+  resultsComplex.push(bench('fill 复杂(缓存命中)', () => tplComplex.fill(valuesComplex), ITER_COMPLEX));
+  resultsComplex.push(bench('fill 复杂(缓存未命中)', () => nextColdComplex().tpl.fill(valuesComplex), ITER_COMPLEX));
+  const benchElapsed = performance.now() - benchStart;
 
   const lines = [];
-  lines.push(`rows=${N_ROWS}, iter/round=${ITER}, rounds=${ROUNDS}`);
+  lines.push(`简单模板: rows=${N_ROWS}, iter/round=${ITER_SIMPLE}; 复杂模板: cards=${N_ROWS}, iter/round=${ITER_COMPLEX}; rounds=${ROUNDS}`);
   lines.push('');
   lines.push('--- 正确性 ---');
   for (const c of checks) {
@@ -356,13 +519,20 @@
   lines.push(`总计: ${checks.length - failCount}/${checks.length} 通过`);
   lines.push('');
   lines.push('--- 性能 (ms/次, 含 cloneNode) ---');
-  for (const r of results) {
-    lines.push(`${r.name.padEnd(22)} median=${r.perOp.toFixed(4)}  samples=[${r.samples.join(', ')}]`);
-  }
+  const formatResult = (r) => `${r.name.padEnd(26)} median=${r.perOp.toFixed(4)}  total=${r.total.toFixed(1)}ms (${r.iter}次×${ROUNDS}轮)  samples=[${r.samples.join(', ')}]`;
+  for (const r of resultsSimple) lines.push(formatResult(r));
+  lines.push('');
+  lines.push('--- 复杂模板性能 (ms/次, 含 cloneNode) ---');
+  for (const r of resultsComplex) lines.push(formatResult(r));
+  lines.push('');
+  lines.push(`性能基准总耗时: ${benchElapsed.toFixed(1)} ms`);
   lines.push('');
   lines.push('--- 输出样例 ---');
-  lines.push('fill : ' + tplFill.fill(valuesFill).outerHTML.slice(0, 180));
-  lines.push('fill2: ' + benchFill2.tpl.fill2(benchFill2.values).outerHTML.slice(0, 180));
+  lines.push('简单 fill : ' + tplFill.fill(valuesFill).outerHTML.slice(0, 180));
+  lines.push('简单 fill2: ' + benchFill2.tpl.fill2(benchFill2.values).outerHTML.slice(0, 180));
+  const sampleComplex = tplComplex.fill(valuesComplex);
+  lines.push(`复杂模板 HTML 长度: ${sampleComplex.outerHTML.length} 字符, 节点数: ${sampleComplex.querySelectorAll('*').length}`);
+  lines.push('复杂 fill : ' + sampleComplex.outerHTML.slice(0, 400));
 
   const text = lines.join('\n');
   document.getElementById('out').textContent = text;

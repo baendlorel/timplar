@@ -6,7 +6,7 @@ interface FillStep {
   comment: Array<{ index: number; valueIndex: string }>;
 }
 
-const templateCache = new Map<string, HTemplate>();
+const tpCache = new Map<string, HTemplate>();
 const fillStepCache = new Map<string, FillStep>();
 
 const enum Mark {
@@ -233,11 +233,13 @@ class HTemplate {
 
 function create(strings: TemplateStringsArray, ...args: any[]): HTMLElement {
   const key = strings.join('\uE000');
-  const exist = templateCache.get(key);
+  const exist = tpCache.get(key);
   if (exist) {
     return exist.fill(args);
   }
-  return new HTemplate(strings, key).fill(args);
+  const tp = new HTemplate(strings, key);
+  tpCache.set(key, tp);
+  return tp.fill(args);
 }
 
 declare global {
