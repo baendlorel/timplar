@@ -9,24 +9,20 @@ import {
 const isSpace = (ch: string): boolean =>
   ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r' || ch === '\f';
 
-const isTagNameEnd = (ch: string): boolean => isSpace(ch) || ch === '/' || ch === '>';
-
 const isAttrNameEnd = (ch: string): boolean => isSpace(ch) || ch === '=' || ch === '>' || ch === '/';
 
 const isUnquotedValueEnd = (ch: string): boolean => isSpace(ch) || ch === '>';
 
-type Mode =
-  | 'content'
-  | 'comment'
-  | 'declaration'
-  | 'tagName'
-  | 'closeTag'
-  | 'beforeAttrName'
-  | 'attrName'
-  | 'afterAttrName'
-  | 'beforeAttrValue'
-  | 'attrValueQuoted'
-  | 'attrValueUnquoted';
+/**
+ * 精简后的 6 个状态：
+ * - content：普通文本，等待 `<`
+ * - comment：`<!-- ... -->` 内部
+ * - rawTag：`<!...>`（声明）、`<?...>`、`</...>` 等非普通标签，直接跳到 `>`
+ * - beforeAttr：标签名 / 属性之间，跳过空白后决定下一个属性名或标签结束
+ * - attrName：读取属性名（首个属性名的位置同样用于读取标签名）
+ * - attrValue：属性值；`quote` 为引号时读引号值，否则读未加引号的值，`valueStarted` 表示已经进入值区
+ */
+type Mode = 'content' | 'comment' | 'rawTag' | 'beforeAttr' | 'attrName' | 'attrValue';
 
 export interface ParsedTemplate {
   html: string;
@@ -45,6 +41,7 @@ export function parseTemplate(strings: TemplateStringsArray): ParsedTemplate {
   let out = '';
   let mode: Mode = 'content';
   let quote: '"' | "'" | null = null;
+  let valueStarted = false;
 
   let attrName = '';
   let attrNameStart = 0;
@@ -53,6 +50,7 @@ export function parseTemplate(strings: TemplateStringsArray): ParsedTemplate {
   let attrMarked = false;
 
   const contentIndices: number[] = [];
+  // 通过函数读取，避免 TypeScript 把 mode 收窄成某个字面量类型。
   const readMode = (): Mode => mode;
 
   /**
@@ -86,18 +84,15 @@ export function parseTemplate(strings: TemplateStringsArray): ParsedTemplate {
             } else {
               out += '!';
               i++;
-              mode = 'declaration';
+              mode = 'rawTag';
             }
-          } else if (c === '?') {
-            out += '?';
+          } else if (c === '?' || c === '/') {
+            out += c;
             i++;
-            mode = 'declaration';
-          } else if (c === '/') {
-            out += '/';
-            i++;
-            mode = 'closeTag';
+            mode = 'rawTag';
           } else if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) {
-            mode = 'tagName';
+            // 标签名交给 beforeAttr / attrName 读取，它和属性名的词法一致。
+            mode = 'beforeAttr';
           }
           // 其他字符：这个 `<` 只是普通文本，继续保持 content 状态。
           break;
@@ -116,8 +111,7 @@ export function parseTemplate(strings: TemplateStringsArray): ParsedTemplate {
           break;
         }
 
-        case 'declaration':
-        case 'closeTag': {
+        case 'rawTag': {
           const gt = s.indexOf('>', i);
           if (gt === -1) {
             out += s.slice(i);
@@ -130,27 +124,7 @@ export function parseTemplate(strings: TemplateStringsArray): ParsedTemplate {
           break;
         }
 
-        case 'tagName': {
-          let j = i;
-          while (j < n && !isTagNameEnd(s[j]!)) j++;
-          out += s.slice(i, j);
-          i = j;
-          if (i >= n) break;
-
-          const c = s[i]!;
-          out += c;
-          i++;
-          if (c === '>') {
-            mode = 'content';
-          } else if (c === '/') {
-            mode = 'beforeAttrName';
-          } else {
-            mode = 'beforeAttrName';
-          }
-          break;
-        }
-
-        case 'beforeAttrName': {
+        case 'beforeAttr': {
           let j = i;
           while (j < n && isSpace(s[j]!)) j++;
           out += s.slice(i, j);
@@ -169,10 +143,18 @@ export function parseTemplate(strings: TemplateStringsArray): ParsedTemplate {
             i++;
             break;
           }
+          if (c === '=') {
+            // 缺少属性名的 `=`，保持原有宽松处理：直接进入属性值状态。
+            out += c;
+            i++;
+            quote = null;
+            valueStarted = false;
+            mode = 'attrValue';
+            break;
+          }
 
           attrName = '';
           attrNameStart = out.length;
-          attrNameEnd = out.length;
           attrMarked = false;
           mode = 'attrName';
           break;
@@ -192,106 +174,72 @@ export function parseTemplate(strings: TemplateStringsArray): ParsedTemplate {
           out += c;
           i++;
           if (c === '=') {
-            mode = 'beforeAttrValue';
-          } else if (c === '>') {
-            mode = 'content';
-          } else if (c === '/') {
-            mode = 'beforeAttrName';
-          } else {
-            mode = 'afterAttrName';
-          }
-          break;
-        }
-
-        case 'afterAttrName': {
-          let j = i;
-          while (j < n && isSpace(s[j]!)) j++;
-          out += s.slice(i, j);
-          i = j;
-          if (i >= n) break;
-
-          const c = s[i]!;
-          if (c === '=') {
-            out += c;
-            i++;
-            mode = 'beforeAttrValue';
-            break;
-          }
-          if (c === '>') {
-            out += c;
-            i++;
-            mode = 'content';
-            break;
-          }
-          if (c === '/') {
-            out += c;
-            i++;
-            mode = 'beforeAttrName';
-            break;
-          }
-
-          attrName = '';
-          attrNameStart = out.length;
-          attrNameEnd = out.length;
-          attrMarked = false;
-          mode = 'attrName';
-          break;
-        }
-
-        case 'beforeAttrValue': {
-          let j = i;
-          while (j < n && isSpace(s[j]!)) j++;
-          out += s.slice(i, j);
-          i = j;
-          if (i >= n) break;
-
-          const c = s[i]!;
-          if (c === '"' || c === "'") {
-            out += c;
-            i++;
-            quote = c;
-            attrValueStart = out.length;
-            mode = 'attrValueQuoted';
-          } else if (c === '>') {
-            out += c;
-            i++;
-            mode = 'content';
-          } else {
-            attrValueStart = out.length;
-            mode = 'attrValueUnquoted';
-          }
-          break;
-        }
-
-        case 'attrValueQuoted': {
-          const q = quote ?? '"';
-          const end = s.indexOf(q, i);
-          if (end === -1) {
-            out += s.slice(i);
-            i = n;
-          } else {
-            out += s.slice(i, end + 1);
-            i = end + 1;
             quote = null;
-            mode = 'beforeAttrName';
+            valueStarted = false;
+            mode = 'attrValue';
+          } else if (c === '>') {
+            mode = 'content';
+          } else {
+            mode = 'beforeAttr';
           }
           break;
         }
 
-        case 'attrValueUnquoted': {
-          let j = i;
-          while (j < n && !isUnquotedValueEnd(s[j]!)) j++;
-          out += s.slice(i, j);
-          i = j;
-          if (i >= n) break;
+        case 'attrValue': {
+          if (!valueStarted) {
+            let j = i;
+            while (j < n && isSpace(s[j]!)) j++;
+            out += s.slice(i, j);
+            i = j;
+            if (i >= n) break;
 
-          const c = s[i]!;
-          out += c;
-          i++;
-          if (c === '>') {
-            mode = 'content';
+            const c = s[i]!;
+            if (c === '"' || c === "'") {
+              out += c;
+              i++;
+              quote = c;
+              attrValueStart = out.length;
+              valueStarted = true;
+            } else if (c === '>') {
+              out += c;
+              i++;
+              mode = 'content';
+              break;
+            } else {
+              attrValueStart = out.length;
+              valueStarted = true;
+            }
+            break;
+          }
+
+          if (quote) {
+            const end = s.indexOf(quote, i);
+            if (end === -1) {
+              out += s.slice(i);
+              i = n;
+            } else {
+              out += s.slice(i, end + 1);
+              i = end + 1;
+              quote = null;
+              valueStarted = false;
+              mode = 'beforeAttr';
+            }
           } else {
-            mode = 'beforeAttrName';
+            let j = i;
+            while (j < n && !isUnquotedValueEnd(s[j]!)) j++;
+            out += s.slice(i, j);
+            i = j;
+            if (i >= n) break;
+
+            const c = s[i]!;
+            out += c;
+            i++;
+            if (c === '>') {
+              mode = 'content';
+            } else {
+              valueStarted = false;
+              mode = 'beforeAttr';
+            }
           }
           break;
         }
@@ -306,7 +254,7 @@ export function parseTemplate(strings: TemplateStringsArray): ParsedTemplate {
     if (i === strings.length - 1) break;
 
     const current: Mode = readMode();
-    if (current === 'attrValueQuoted' || current === 'attrValueUnquoted' || current === 'beforeAttrValue') {
+    if (current === 'attrValue') {
       if (!attrName) {
         throw new Error('timplar: interpolation is not inside a named attribute');
       }
@@ -314,9 +262,7 @@ export function parseTemplate(strings: TemplateStringsArray): ParsedTemplate {
       if (!attrMarked) {
         // 属性名以 @ 开头（如 `@click`），或者属性值以 @ 开头（如 `onclick="@${handler}" `），
         // 都按该属性名的事件绑定处理。
-        const valueStartsWithAt =
-          (current === 'attrValueQuoted' || current === 'attrValueUnquoted') &&
-          out[attrValueStart] === '@';
+        const valueStartsWithAt = valueStarted && out[attrValueStart] === '@';
         const isEvent = attrName.startsWith('@') || valueStartsWithAt;
         const realName = attrName;
         const markedName = realName + (isEvent ? EVENT_MARK : ATTR_MARK);
@@ -335,9 +281,8 @@ export function parseTemplate(strings: TemplateStringsArray): ParsedTemplate {
       }
 
       out += `${VALUE_START}${i}${VALUE_END}`;
-      if (current === 'beforeAttrValue') {
-        mode = 'attrValueUnquoted';
-      }
+      // 插值之后属性值仍处于值区，后续继续按未引号逻辑读取（保持原行为）。
+      valueStarted = true;
     } else if (current === 'content') {
       out += `<!--${COMMENT_MARK}-->`;
       contentIndices.push(i);

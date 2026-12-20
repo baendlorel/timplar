@@ -7,9 +7,6 @@ class HTemplate {
   /** 模板根元素，保留 `$timplar$` 标记属性和注释占位符，等待每次 clone 后按 plan 填充。 */
   readonly base: HTMLElement;
 
-  /** 内容插值对应的 values 下标，按注释节点在模板中的顺序保存。 */
-  readonly contentIndices: number[];
-
   /** 预先解析好的填充步骤，每次填充直接复用。 */
   readonly plan: FillPlan;
 
@@ -27,7 +24,6 @@ class HTemplate {
     }
 
     this.base = base;
-    this.contentIndices = contentIndices;
     this.plan = buildPlan(base, contentIndices);
     this.hasEvent = this.plan.events.length > 0;
   }

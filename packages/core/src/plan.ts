@@ -5,15 +5,21 @@ import {
   MARK_ATTR,
   MARK_SELECTOR,
   VALUE_START,
-  isListener,
-  isNode,
 } from './marks.js';
 
-export type SegmentPart = string | number;
+export type Part = string | number;
 
-export type AttrStep =
-  | { el: number; name: string; kind: 'single'; index: number }
-  | { el: number; name: string; kind: 'mixed'; parts: SegmentPart[] };
+export interface AttrStep {
+  el: number;
+  name: string;
+  index: number;
+}
+
+export interface MixedAttrStep {
+  el: number;
+  name: string;
+  parts: Part[];
+}
 
 export interface EventStep {
   el: number;
@@ -21,54 +27,43 @@ export interface EventStep {
   indices: number[];
 }
 
-export interface ContentStep {
-  comment: number;
-  valueIndex: number;
-}
-
-export interface StaticCommentStep {
-  comment: number;
-  parts: SegmentPart[];
-}
+export type CommentStep =
+  | { kind: 'content'; valueIndex: number | undefined }
+  | { kind: 'static'; parts: Part[] };
 
 export interface FillPlan {
   /** 根元素本身是否带有动态属性。 */
   rootMarked: boolean;
   attrs: AttrStep[];
+  mixedAttrs: MixedAttrStep[];
   events: EventStep[];
-  content: ContentStep[];
-  staticComments: StaticCommentStep[];
+  comments: CommentStep[];
 }
 
-const WHOLE_VALUE_RE = /^\uE000(\d+)\uE000$/;
 const VALUE_RE = /\uE000(\d+)\uE000/g;
 
-const parseSegments = (template: string): SegmentPart[] => {
-  const parts: SegmentPart[] = [];
-  let last = 0;
-  VALUE_RE.lastIndex = 0;
-  let match: RegExpExecArray | null;
-  while ((match = VALUE_RE.exec(template))) {
-    if (match.index > last) {
-      parts.push(template.slice(last, match.index));
-    }
-    parts.push(Number(match[1]));
-    last = match.index + match[0].length;
-  }
-  if (last < template.length) {
-    parts.push(template.slice(last));
-  }
-  return parts;
-};
+const isNode = (value: unknown): value is Node =>
+  typeof value === 'object' && value !== null && typeof (value as Node).nodeType === 'number';
 
-const collectIndices = (template: string): number[] => {
-  const indices: number[] = [];
-  VALUE_RE.lastIndex = 0;
-  let match: RegExpExecArray | null;
-  while ((match = VALUE_RE.exec(template))) {
-    indices.push(Number(match[1]));
+const isListener = (value: unknown): value is EventListener =>
+  typeof value === 'function' ||
+  (typeof value === 'object' && value !== null && 'handleEvent' in value);
+
+const isDynamicAttr = (name: string): boolean =>
+  name.endsWith(ATTR_MARK) || name.endsWith(EVENT_MARK);
+
+/** 把 `a\uE0000\uE000b` 这样的字符串拆成 ['a', 0, 'b']。 */
+const parseParts = (template: string): Part[] => {
+  const parts: Part[] = [];
+  let last = 0;
+  for (const match of template.matchAll(VALUE_RE)) {
+    const start = match.index!;
+    if (start > last) parts.push(template.slice(last, start));
+    parts.push(Number(match[1]));
+    last = start + match[0].length;
   }
-  return indices;
+  if (last < template.length) parts.push(template.slice(last));
+  return parts;
 };
 
 const deriveEventName = (baseName: string): string =>
@@ -80,45 +75,41 @@ const deriveEventName = (baseName: string): string =>
 
 /**
  * 解析模板 DOM 一次，得到后续每次填充都需要执行的步骤。
- * 填充后再也不需要扫描模板属性、正则匹配占位符。
  *
- * 扫描完成后模板 DOM 上只保留 `timplar-mark` 标记属性与注释占位符，
- * 动态属性本身会提前移除，填充时再按 plan 写回。
+ * 模板 DOM 上只保留 `timplar-mark` 标记和注释占位符，
+ * 动态属性在解析阶段就被移除，填充时按 plan 写回。
  */
 export function buildPlan(base: HTMLElement, contentIndices: number[]): FillPlan {
   const plan: FillPlan = {
     rootMarked: false,
     attrs: [],
+    mixedAttrs: [],
     events: [],
-    content: [],
-    staticComments: [],
+    comments: [],
   };
 
   const candidates: Element[] = [base, ...base.querySelectorAll('*')];
   let markedCount = 0;
 
   for (const el of candidates) {
-    const dynamics: Array<{ name: string; value: string }> = [];
-    for (const attr of Array.from(el.attributes)) {
-      const name = attr.name;
-      if (name.endsWith(ATTR_MARK) || name.endsWith(EVENT_MARK)) {
-        dynamics.push({ name, value: attr.value });
-      }
-    }
-    if (dynamics.length === 0) continue;
+    const dynamicAttrs = Array.from(el.attributes).filter((attr) => isDynamicAttr(attr.name));
+    if (dynamicAttrs.length === 0) continue;
 
-    const elIndex = markedCount++;
     if (el === base) plan.rootMarked = true;
     el.setAttribute(MARK_ATTR, '');
+    const elementIndex = markedCount++;
 
-    for (const { name, value } of dynamics) {
+    for (const attr of dynamicAttrs) {
+      const { name, value } = attr;
       el.removeAttribute(name);
-      const isEvent = name.endsWith(EVENT_MARK);
-      if (isEvent) {
-        const indices = collectIndices(value);
+
+      if (name.endsWith(EVENT_MARK)) {
+        const indices = parseParts(value).filter(
+          (part): part is number => typeof part === 'number',
+        );
         if (indices.length > 0) {
           plan.events.push({
-            el: elIndex,
+            el: elementIndex,
             name: deriveEventName(name.slice(0, -EVENT_MARK.length)),
             indices,
           });
@@ -127,27 +118,24 @@ export function buildPlan(base: HTMLElement, contentIndices: number[]): FillPlan
       }
 
       const realName = name.slice(0, -ATTR_MARK.length);
-      const whole = WHOLE_VALUE_RE.exec(value);
-      if (whole) {
-        plan.attrs.push({ el: elIndex, name: realName, kind: 'single', index: Number(whole[1]) });
+      const parts = parseParts(value);
+      if (parts.length === 1 && typeof parts[0] === 'number') {
+        plan.attrs.push({ el: elementIndex, name: realName, index: parts[0] });
       } else {
-        plan.attrs.push({ el: elIndex, name: realName, kind: 'mixed', parts: parseSegments(value) });
+        plan.mixedAttrs.push({ el: elementIndex, name: realName, parts });
       }
     }
   }
 
   const walker = base.ownerDocument.createTreeWalker(base, 0x80);
-  let commentIndex = 0;
-  let contentCount = 0;
   let current = walker.nextNode();
+  let contentIndex = 0;
   while (current) {
     const comment = current as Comment;
     if (comment.data === COMMENT_MARK) {
-      if (contentCount < contentIndices.length) {
-        plan.content.push({ comment: commentIndex++, valueIndex: contentIndices[contentCount++]! });
-      }
+      plan.comments.push({ kind: 'content', valueIndex: contentIndices[contentIndex++] });
     } else if (comment.data.includes(VALUE_START)) {
-      plan.staticComments.push({ comment: commentIndex++, parts: parseSegments(comment.data) });
+      plan.comments.push({ kind: 'static', parts: parseParts(comment.data) });
     }
     current = walker.nextNode();
   }
@@ -155,10 +143,9 @@ export function buildPlan(base: HTMLElement, contentIndices: number[]): FillPlan
   return plan;
 }
 
-const resolveParts = (parts: SegmentPart[], values: unknown[]): string => {
+const resolveParts = (parts: Part[], values: unknown[]): string => {
   let out = '';
-  for (let i = 0; i < parts.length; i++) {
-    const part = parts[i]!;
+  for (const part of parts) {
     if (typeof part === 'string') {
       out += part;
     } else {
@@ -195,59 +182,52 @@ const replaceComment = (comment: Comment, value: unknown): void => {
 
 /** 对已 clone 的模板 DOM 应用 plan，结果即最终元素。 */
 export function applyPlan(plan: FillPlan, base: HTMLElement, values: unknown[]): void {
-  const marked = base.querySelectorAll(MARK_SELECTOR);
-  if (plan.rootMarked) base.removeAttribute(MARK_ATTR);
-  for (let i = 0; i < marked.length; i++) {
-    marked[i]!.removeAttribute(MARK_ATTR);
+  const marked: Element[] = Array.from(base.querySelectorAll(MARK_SELECTOR));
+  if (plan.rootMarked) marked.unshift(base);
+  for (const el of marked) {
+    el.removeAttribute(MARK_ATTR);
   }
 
-  const elementAt = (index: number): Element =>
-    plan.rootMarked ? (index === 0 ? base : marked[index - 1]!) : marked[index]!;
-
-  for (let i = 0; i < plan.attrs.length; i++) {
-    const step = plan.attrs[i]!;
-    const target = elementAt(step.el);
-    if (step.kind === 'single') {
-      const value = values[step.index];
-      if (value == null || value === false) continue;
-      target.setAttribute(step.name, value === true ? '' : String(value));
-    } else {
-      target.setAttribute(step.name, resolveParts(step.parts, values));
-    }
+  for (const step of plan.attrs) {
+    const value = values[step.index];
+    if (value == null || value === false) continue;
+    marked[step.el]!.setAttribute(step.name, value === true ? '' : String(value));
   }
 
-  for (let i = 0; i < plan.events.length; i++) {
-    const step = plan.events[i]!;
-    const target = elementAt(step.el);
-    for (let j = 0; j < step.indices.length; j++) {
-      const handler = values[step.indices[j]!];
+  for (const step of plan.mixedAttrs) {
+    marked[step.el]!.setAttribute(step.name, resolveParts(step.parts, values));
+  }
+
+  for (const step of plan.events) {
+    const target = marked[step.el]!;
+    for (const index of step.indices) {
+      const handler = values[index];
       if (isListener(handler)) {
         target.addEventListener(step.name, handler);
       }
     }
   }
 
-  if (plan.content.length > 0 || plan.staticComments.length > 0) {
-    const comments: Comment[] = [];
-    const walker = base.ownerDocument.createTreeWalker(base, 0x80);
-    let current = walker.nextNode();
-    while (current) {
-      const data = (current as Comment).data;
-      if (data === COMMENT_MARK || data.includes(VALUE_START)) {
-        comments.push(current as Comment);
-      }
-      current = walker.nextNode();
-    }
+  if (plan.comments.length === 0) return;
 
-    for (let i = 0; i < plan.staticComments.length; i++) {
-      const step = plan.staticComments[i]!;
-      const comment = comments[step.comment];
-      if (comment) comment.data = resolveParts(step.parts, values);
+  const comments: Comment[] = [];
+  const walker = base.ownerDocument.createTreeWalker(base, 0x80);
+  let current = walker.nextNode();
+  while (current) {
+    const data = (current as Comment).data;
+    if (data === COMMENT_MARK || data.includes(VALUE_START)) {
+      comments.push(current as Comment);
     }
-    for (let i = 0; i < plan.content.length; i++) {
-      const step = plan.content[i]!;
-      const comment = comments[step.comment];
-      if (comment) replaceComment(comment, values[step.valueIndex]);
+    current = walker.nextNode();
+  }
+
+  for (let i = 0; i < plan.comments.length; i++) {
+    const step = plan.comments[i]!;
+    const comment = comments[i]!;
+    if (step.kind === 'static') {
+      comment.data = resolveParts(step.parts, values);
+    } else if (step.valueIndex !== undefined) {
+      replaceComment(comment, values[step.valueIndex]);
     }
   }
 }
