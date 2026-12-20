@@ -132,6 +132,57 @@ describe('html2', () => {
     expect(el.getAttribute('data-x')).toBe('a > b');
     expect(el.querySelector('span')!.textContent).toBe('ok');
   });
+
+  it('leaves no template markers or placeholder attributes in the output', async () => {
+    const { html2 } = await import('../src/index.js');
+    const render = (id: string) =>
+      html2`<ul data-kind="list"><li data-id="${id}" @click=${() => {}}>${id}</li></ul>`;
+
+    for (const el of [render('first'), render('second')]) {
+      expect(el.outerHTML).not.toContain('timplar');
+      expect(el.outerHTML).not.toContain('$$');
+      expect(el.querySelectorAll('meta')).toHaveLength(0);
+      expect(el.querySelector('li')!.getAttribute('data-id')).toBeTruthy();
+      expect(el.querySelector('li')!.hasAttribute('click')).toBe(false);
+    }
+  });
+
+  it('reuses the cached fill plan on repeated renders', async () => {
+    const { html2 } = await import('../src/index.js');
+    const render = (id: string, text: string, onClick: () => void) =>
+      html2`<div class="card ${id}"><button data-id="${id}" @click=${onClick}>${text}</button></div>`;
+
+    let hotClicks = 0;
+    const coldEl = render('a', 'one', () => {});
+    const hotEl1 = render('b', 'two', () => hotClicks++);
+    const hotEl2 = render('c', 'three', () => hotClicks++);
+
+    expect(coldEl.className).toBe('card a');
+    expect(hotEl1.className).toBe('card b');
+    expect(hotEl2.className).toBe('card c');
+    expect(hotEl1.querySelector('button')!.getAttribute('data-id')).toBe('b');
+    expect(hotEl2.querySelector('button')!.getAttribute('data-id')).toBe('c');
+    expect(hotEl1.querySelector('button')!.textContent).toBe('two');
+    expect(hotEl2.querySelector('button')!.textContent).toBe('three');
+
+    hotEl1.querySelector('button')!.dispatchEvent(new dom.window.Event('click'));
+    hotEl2.querySelector('button')!.dispatchEvent(new dom.window.Event('click'));
+    expect(hotClicks).toBe(2);
+    expect(hotEl1.outerHTML).not.toContain('timplar-mark');
+  });
+
+  it('supports boolean, nullish and array values the same way on cold and hot paths', async () => {
+    const { html2 } = await import('../src/index.js');
+    const render = (disabled: boolean, hidden: boolean, items: string[]) =>
+      html2`<div data-on=${disabled} data-off=${hidden}><p>${items}</p></div>`;
+
+    for (let i = 0; i < 2; i++) {
+      const el = render(true, false, ['a', 'b']);
+      expect(el.getAttribute('data-on')).toBe('');
+      expect(el.getAttribute('data-off')).toBeNull();
+      expect(el.querySelector('p')!.textContent).toBe('ab');
+    }
+  });
 });
 
 describe('types (compile-time)', () => {
