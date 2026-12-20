@@ -28,8 +28,7 @@ export interface EventStep {
 }
 
 export type CommentStep =
-  | { kind: 'content'; valueIndex: number | undefined }
-  | { kind: 'static'; parts: Part[] };
+  { kind: 'content'; valueIndex: number | undefined } | { kind: 'static'; parts: Part[] };
 
 export interface FillPlan {
   /** 根元素本身是否带有动态属性。 */
@@ -42,8 +41,7 @@ export interface FillPlan {
 
 const VALUE_RE = /\uE000(\d+)\uE000/g;
 
-const isNode = (value: unknown): value is Node =>
-  typeof value === 'object' && value !== null && typeof (value as Node).nodeType === 'number';
+const isNodeQuick = (value: unknown): value is Node => typeof (value as Node).nodeType === 'number';
 
 const isListener = (value: unknown): value is EventListener =>
   typeof value === 'function' ||
@@ -65,13 +63,6 @@ const parseParts = (template: string): Part[] => {
   if (last < template.length) parts.push(template.slice(last));
   return parts;
 };
-
-const deriveEventName = (baseName: string): string =>
-  baseName.startsWith('@')
-    ? baseName.slice(1)
-    : baseName.startsWith('on')
-      ? baseName.slice(2)
-      : baseName;
 
 /**
  * 解析模板 DOM 一次，得到后续每次填充都需要执行的步骤。
@@ -110,7 +101,7 @@ export function buildPlan(base: HTMLElement, contentIndices: number[]): FillPlan
         if (indices.length > 0) {
           plan.events.push({
             el: elementIndex,
-            name: deriveEventName(name.slice(0, -EVENT_MARK.length)),
+            name: name.slice(1, -EVENT_MARK.length),
             indices,
           });
         }
@@ -157,26 +148,18 @@ const resolveParts = (parts: Part[], values: unknown[]): string => {
 };
 
 const replaceComment = (comment: Comment, value: unknown): void => {
-  const parent = comment.parentNode;
-  if (!parent) return;
-
-  const doc = comment.ownerDocument ?? document;
   if (value == null) {
-    parent.removeChild(comment);
+    comment.remove();
   } else if (Array.isArray(value)) {
-    const fragment = doc.createDocumentFragment();
+    const fragment = document.createDocumentFragment();
     for (const item of value) {
-      if (isNode(item)) {
-        fragment.appendChild(item);
-      } else if (item != null) {
-        fragment.appendChild(doc.createTextNode(String(item)));
-      }
+      if (item != null) fragment.append(item);
     }
-    parent.replaceChild(fragment, comment);
-  } else if (isNode(value)) {
-    parent.replaceChild(value, comment);
+    comment.replaceWith(fragment);
+  } else if (isNodeQuick(value)) {
+    comment.replaceWith(value);
   } else {
-    parent.replaceChild(doc.createTextNode(String(value)), comment);
+    comment.replaceWith(String(value));
   }
 };
 

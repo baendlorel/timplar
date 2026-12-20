@@ -46,7 +46,6 @@ export function parseTemplate(strings: TemplateStringsArray): ParsedTemplate {
   let attrName = '';
   let attrNameStart = 0;
   let attrNameEnd = 0;
-  let attrValueStart = 0;
   let attrMarked = false;
 
   const contentIndices: number[] = [];
@@ -144,12 +143,9 @@ export function parseTemplate(strings: TemplateStringsArray): ParsedTemplate {
             break;
           }
           if (c === '=') {
-            // 缺少属性名的 `=`，保持原有宽松处理：直接进入属性值状态。
+            // 缺少属性名的 `=`：忽略这个等号，继续找属性名。
             out += c;
             i++;
-            quote = null;
-            valueStarted = false;
-            mode = 'attrValue';
             break;
           }
 
@@ -198,7 +194,6 @@ export function parseTemplate(strings: TemplateStringsArray): ParsedTemplate {
               out += c;
               i++;
               quote = c;
-              attrValueStart = out.length;
               valueStarted = true;
             } else if (c === '>') {
               out += c;
@@ -206,7 +201,6 @@ export function parseTemplate(strings: TemplateStringsArray): ParsedTemplate {
               mode = 'content';
               break;
             } else {
-              attrValueStart = out.length;
               valueStarted = true;
             }
             break;
@@ -260,24 +254,11 @@ export function parseTemplate(strings: TemplateStringsArray): ParsedTemplate {
       }
 
       if (!attrMarked) {
-        // 属性名以 @ 开头（如 `@click`），或者属性值以 @ 开头（如 `onclick="@${handler}" `），
-        // 都按该属性名的事件绑定处理。
-        const valueStartsWithAt = valueStarted && out[attrValueStart] === '@';
-        const isEvent = attrName.startsWith('@') || valueStartsWithAt;
-        const realName = attrName;
-        const markedName = realName + (isEvent ? EVENT_MARK : ATTR_MARK);
-        const delta = markedName.length - (attrNameEnd - attrNameStart);
+        // 只有属性名以 @ 开头才是事件（如 `@click=${handler}`）。
+        const markedName = attrName + (attrName.startsWith('@') ? EVENT_MARK : ATTR_MARK);
         out = out.slice(0, attrNameStart) + markedName + out.slice(attrNameEnd);
         attrNameEnd = attrNameStart + markedName.length;
-        if (attrValueStart >= attrNameEnd - markedName.length) {
-          attrValueStart += delta;
-        }
         attrMarked = true;
-
-        if (valueStartsWithAt) {
-          // 去掉作为事件标记的 @。
-          out = out.slice(0, attrValueStart) + out.slice(attrValueStart + 1);
-        }
       }
 
       out += `${VALUE_START}${i}${VALUE_END}`;

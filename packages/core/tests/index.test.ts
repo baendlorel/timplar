@@ -95,14 +95,14 @@ describe('html2', () => {
     expect(clicks).toHaveLength(1);
   });
 
-  it('treats an @-prefixed attr value as an event binding', async () => {
+  it('only treats @-prefixed attribute names as event bindings', async () => {
     const { html2 } = await import('../src/index.js');
     let fired = 0;
-    const onInput = () => fired++;
-    const el = html2`<input onclick="@${onInput}" value="x" />`;
+    const handler = () => fired++;
+    const el = html2`<input @click=${handler} value="x" />`;
     el.dispatchEvent(new dom.window.Event('click'));
     expect(fired).toBe(1);
-    expect((el as HTMLInputElement).getAttribute('onclick')).toBeNull();
+    expect((el as HTMLInputElement).getAttribute('click')).toBeNull();
     expect((el as HTMLInputElement).getAttribute('value')).toBe('x');
   });
 
